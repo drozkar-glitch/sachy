@@ -270,7 +270,7 @@ fun InteractiveChessBoard(
                 .fillMaxSize()
                 .pointerInput(Unit) {
                     detectTapGestures { offset ->
-                        val total = size.minDimension
+                        val total = minOf(size.width, size.height).toFloat()
                         if (total <= 0f) return@detectTapGestures
                         val frame = total * 0.064f
                         val playArea = total - frame * 2f
@@ -934,7 +934,7 @@ fun DrawScope.drawRoyal3DPiece(
             drawPath(tower, brush = cylinderBrush)
             drawPath(tower, color = contourColor, style = Stroke(width = strokeW, join = StrokeJoin.Round))
 
-            // Zlaty rimsa pod cimburim
+            // Zlata rimsa pod cimburim
             drawOval(
                 brush = goldBrush,
                 topLeft = Offset(px(0.31f), py(0.315f)),
@@ -1039,7 +1039,7 @@ fun DrawScope.drawRoyal3DPiece(
             // 3D KRAL
             drawPedestal3D(widthFactor = 1.05f)
 
-            // Majestani plast krale
+            // Majestatni plast krale
             val torso = Path().apply {
                 moveTo(px(0.29f), py(0.70f))
                 cubicTo(px(0.34f), py(0.57f), px(0.38f), py(0.48f), px(0.36f), py(0.41f))
@@ -1081,7 +1081,7 @@ fun DrawScope.drawRoyal3DPiece(
                 size = Size(cellSize * 0.34f, cellSize * 0.062f)
             )
 
-            // Zlaty 3D jablko a kralovsky kriz na vrcholu
+            // Zlate 3D jablko a kralovsky kriz na vrcholu
             drawSphere3D(cxNorm = 0.50f, cyNorm = 0.22f, radiusNorm = 0.042f, isGold = true)
 
             val cross = Path().apply {
