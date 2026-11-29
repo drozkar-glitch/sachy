@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -179,6 +180,9 @@ fun InteractiveChessBoard(
 ) {
     val colors = resolveBoardColors(palette, isDarkTheme)
     val textMeasurer = rememberTextMeasurer()
+    val currentOnSquareTap by rememberUpdatedState(onSquareTap)
+    val currentFlipped by rememberUpdatedState(flipped)
+
     val inCheckKingSq = if (ChessRules.isInCheck(state)) {
         ChessRules.findKingSquare(state.board, state.sideToMove)
     } else {
@@ -193,16 +197,17 @@ fun InteractiveChessBoard(
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(flipped) {
+                .pointerInput(Unit) {
                     detectTapGestures { offset ->
                         val cellW = size.width / 8f
                         val cellH = size.height / 8f
                         if (cellW <= 0f || cellH <= 0f) return@detectTapGestures
                         val col = (offset.x / cellW).toInt().coerceIn(0, 7)
                         val row = (offset.y / cellH).toInt().coerceIn(0, 7)
-                        val file = if (flipped) 7 - col else col
-                        val rank = if (flipped) row else 7 - row
-                        onSquareTap(ChessSquare.of(file, rank))
+                        val isFlippedNow = currentFlipped
+                        val file = if (isFlippedNow) 7 - col else col
+                        val rank = if (isFlippedNow) row else 7 - row
+                        currentOnSquareTap(ChessSquare.of(file, rank))
                     }
                 }
         ) {
@@ -252,7 +257,6 @@ fun InteractiveChessBoard(
                         )
                     }
 
-                    // Popisky rad a sloupcu na okrajich
                     if (col == 0) {
                         val rankChar = ('1'.code + rank).toChar().toString()
                         val res = textMeasurer.measure(
@@ -317,7 +321,6 @@ fun InteractiveChessBoard(
                 }
             }
 
-            // Sipka trenerske napovedy / Cloud analyzy
             if (hintMove != null) {
                 drawMoveArrow(move = hintMove, flipped = flipped, cellSize = cell)
             }
@@ -390,7 +393,6 @@ fun DrawScope.drawStauntonPiece(piece: Int, left: Float, top: Float, cellSize: F
     fun px(nx: Float): Float = left + nx * cellSize
     fun py(ny: Float): Float = top + ny * cellSize
 
-    // Jemny 3D stin pod figurou
     drawOval(
         color = Color(0x38000000),
         topLeft = Offset(px(0.18f), py(0.82f)),
@@ -399,7 +401,6 @@ fun DrawScope.drawStauntonPiece(piece: Int, left: Float, top: Float, cellSize: F
 
     when (absCode) {
         1 -> {
-            // Pesec
             val body = Path().apply {
                 moveTo(px(0.24f), py(0.85f))
                 lineTo(px(0.76f), py(0.85f))
@@ -422,7 +423,6 @@ fun DrawScope.drawStauntonPiece(piece: Int, left: Float, top: Float, cellSize: F
         }
 
         2 -> {
-            // Jezdec
             val knight = Path().apply {
                 moveTo(px(0.22f), py(0.86f))
                 lineTo(px(0.78f), py(0.86f))
@@ -443,7 +443,6 @@ fun DrawScope.drawStauntonPiece(piece: Int, left: Float, top: Float, cellSize: F
         }
 
         3 -> {
-            // Strelec
             val bishop = Path().apply {
                 moveTo(px(0.22f), py(0.86f))
                 lineTo(px(0.78f), py(0.86f))
@@ -473,7 +472,6 @@ fun DrawScope.drawStauntonPiece(piece: Int, left: Float, top: Float, cellSize: F
         }
 
         4 -> {
-            // Vez
             val rook = Path().apply {
                 moveTo(px(0.21f), py(0.86f))
                 lineTo(px(0.79f), py(0.86f))
@@ -502,7 +500,6 @@ fun DrawScope.drawStauntonPiece(piece: Int, left: Float, top: Float, cellSize: F
         }
 
         5 -> {
-            // Dama
             val queen = Path().apply {
                 moveTo(px(0.21f), py(0.86f))
                 lineTo(px(0.79f), py(0.86f))
@@ -533,7 +530,6 @@ fun DrawScope.drawStauntonPiece(piece: Int, left: Float, top: Float, cellSize: F
         }
 
         6 -> {
-            // Kral
             drawLine(
                 color = outlineColor,
                 start = Offset(px(0.50f), py(0.11f)),

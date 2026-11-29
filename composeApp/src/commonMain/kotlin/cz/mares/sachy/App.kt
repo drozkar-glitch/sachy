@@ -99,7 +99,6 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
     val scope = rememberCoroutineScope()
     val automaton = remember { HybridChessAutomaton() }
 
-    // Trvale uzivatelske predvolby
     var soundEnabled by remember { mutableStateOf(kvStore.getString("sound_on", "1") == "1") }
     var showEvalBar by remember { mutableStateOf(kvStore.getString("eval_bar", "1") == "1") }
     var boardPalette by remember {
@@ -107,7 +106,6 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
         mutableStateOf(BoardPalette.entries.firstOrNull { it.name == raw } ?: BoardPalette.SMARAGD)
     }
 
-    // Online ucet (plne volitelny, hra funguje 100% i bez prihlaseni)
     var playerProfile by remember {
         val raw = kvStore.getString("online_profile", "")
         val parsed = if (raw.isNotBlank()) {
@@ -123,7 +121,6 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
     }
     var savedSecret by remember { mutableStateOf(kvStore.getString("online_secret", "")) }
 
-    // Stav partie (obnoveni rozehrane hry z uloziste)
     var initialFen by remember { mutableStateOf(ChessGameState.INITIAL_FEN) }
     var statesHistory by remember { mutableStateOf(listOf(ChessRules.initialState())) }
     var moves by remember { mutableStateOf<List<MoveRecord>>(emptyList()) }
@@ -202,7 +199,6 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
         }
     }
 
-    // Nacteni ulozene rozehrane partie po startu
     LaunchedEffect(Unit) {
         val raw = kvStore.getString("saved_game_v1", "")
         if (raw.isNotBlank()) {
@@ -245,7 +241,6 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
         }
     }
 
-    // Kratke automaticke skryti informacni hlasky
     LaunchedEffect(statusToast) {
         if (statusToast != null) {
             delay(2800L)
@@ -262,7 +257,7 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
         manualFlip
     }
 
-    val legalMovesLive = remember(liveState, status) {
+    val legalMovesLive = remember(liveState, moves.size, status) {
         if (status.isFinished) emptyList() else ChessRules.generateLegalMoves(liveState)
     }
 
@@ -419,7 +414,6 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
         )
     }
 
-    // Sachove hodiny
     LaunchedEffect(status, timePreset, liveState.sideToMove, moves.size) {
         if (!timePreset.hasClock || status.isFinished || moves.isEmpty()) return@LaunchedEffect
         var lastTick = currentTimeMillis()
@@ -428,7 +422,8 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
             val now = currentTimeMillis()
             val elapsed = (now - lastTick).coerceAtLeast(0L)
             lastTick = now
-            if (liveState.sideToMove == PieceColor.WHITE) {
+            val activeSide = statesHistory.last().sideToMove
+            if (activeSide == PieceColor.WHITE) {
                 val next = (whiteTimeMs - elapsed).coerceAtLeast(0L)
                 whiteTimeMs = next
                 if (next <= 0L) {
@@ -450,46 +445,52 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
         }
     }
 
-    // Tah sachoveho automatu
     val isAutomatonTurn = !status.isFinished &&
         playMode == PlayMode.VS_AUTOMAT &&
         liveState.sideToMove != playerSide &&
         !isViewingHistory
 
-    LaunchedEffect(isAutomatonTurn, liveState.zobristHash, difficulty) {
+    LaunchedEffect(isAutomatonTurn, liveState.zobristHash, moves.size, playMode, playerSide, difficulty) {
         if (!isAutomatonTurn) {
             isBotThinking = false
             return@LaunchedEffect
         }
         isBotThinking = true
-        val startedAt = currentTimeMillis()
-        val snapshotState = liveState.copyState()
-        val hashes = statesHistory.map { it.zobristHash }
-        val decision = automaton.chooseMove(
-            state = snapshotState,
-            difficulty = difficulty,
-            positionHistory = hashes,
-            preferCloudHint = false
-        )
-        val elapsed = currentTimeMillis() - startedAt
-        if (elapsed < 240L) {
-            delay(240L - elapsed)
-        }
-        isBotThinking = false
-
-        val currentLegal = ChessRules.generateLegalMoves(statesHistory.last())
-        if (!status.isFinished && decision.bestMove in currentLegal) {
-            applyCommittedMove(
-                move = decision.bestMove,
-                evalAfterWhiteCp = decision.evalWhiteCp,
-                mateAfterWhite = decision.mateInMovesWhite,
-                sourceInfo = decision.sourceLabel,
-                pvInfo = decision.principalVariationCz
+        try {
+            val startedAt = currentTimeMillis()
+            val snapshotState = statesHistory.last().copyState()
+            val hashes = statesHistory.map { it.zobristHash }
+            val decision = automaton.chooseMove(
+                state = snapshotState,
+                difficulty = difficulty,
+                positionHistory = hashes,
+                preferCloudHint = false
             )
+            val elapsed = currentTimeMillis() - startedAt
+            if (elapsed < 240L) {
+                delay(240L - elapsed)
+            }
+
+            val latestState = statesHistory.last()
+            val currentLegal = ChessRules.generateLegalMoves(latestState)
+            if (!status.isFinished &&
+                playMode == PlayMode.VS_AUTOMAT &&
+                latestState.sideToMove != playerSide &&
+                decision.bestMove in currentLegal
+            ) {
+                applyCommittedMove(
+                    move = decision.bestMove,
+                    evalAfterWhiteCp = decision.evalWhiteCp,
+                    mateAfterWhite = decision.mateInMovesWhite,
+                    sourceInfo = decision.sourceLabel,
+                    pvInfo = decision.principalVariationCz
+                )
+            }
+        } finally {
+            isBotThinking = false
         }
     }
 
-    // Automaticky zapis ELO vysledku po skonceni partie proti automatu
     LaunchedEffect(status, eloSettledForGame) {
         val prof = playerProfile
         if (status.isFinished &&
@@ -522,17 +523,21 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
 
     fun handleBoardSquareTap(sq: Int) {
         if (status.isFinished || isBotThinking) return
-        if (isViewingHistory) {
-            viewingPly = moves.size
+        val currentMovesCount = moves.size
+        if (viewingPly < currentMovesCount) {
+            viewingPly = currentMovesCount
             return
         }
-        if (playMode == PlayMode.VS_AUTOMAT && liveState.sideToMove != playerSide) return
 
-        val tappedPiece = liveState.board[sq]
-        val isOwnPiece = tappedPiece * liveState.sideToMove.sign > 0
+        val currentState = statesHistory.last()
+        if (playMode == PlayMode.VS_AUTOMAT && currentState.sideToMove != playerSide) return
+
+        val currentLegalMoves = ChessRules.generateLegalMoves(currentState)
+        val tappedPiece = currentState.board[sq]
+        val isOwnPiece = tappedPiece * currentState.sideToMove.sign > 0
 
         if (selectedSquare >= 0) {
-            val matchingMoves = legalMovesLive.filter { it.from == selectedSquare && it.to == sq }
+            val matchingMoves = currentLegalMoves.filter { it.from == selectedSquare && it.to == sq }
             if (matchingMoves.isNotEmpty()) {
                 if (matchingMoves.size > 1 && matchingMoves.any { it.promotion != null }) {
                     pendingPromotionMoves = matchingMoves
@@ -575,28 +580,49 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
 
     fun requestCoachHint() {
         if (status.isFinished || isBotThinking || isHintCalculating) return
-        if (isViewingHistory) {
+        if (viewingPly < moves.size) {
             viewingPly = moves.size
         }
         isHintCalculating = true
         val targetState = statesHistory.last().copyState()
         val hashes = statesHistory.map { it.zobristHash }
         scope.launch {
-            val decision = automaton.chooseMove(
-                state = targetState,
-                difficulty = difficulty,
-                positionHistory = hashes,
-                preferCloudHint = true
-            )
-            isHintCalculating = false
-            hintMove = decision.bestMove
-            evalWhiteCp = decision.evalWhiteCp
-            mateWhite = decision.mateInMovesWhite
-            engineSourceLabel = decision.sourceLabel
-            principalVariationCz = decision.principalVariationCz
-            selectedSquare = decision.bestMove.from
-            statusToast = "Doporučený tah: ${decision.principalVariationCz.substringBefore(' ').ifBlank { decision.bestMove.toUci() }}"
+            try {
+                val decision = automaton.chooseMove(
+                    state = targetState,
+                    difficulty = difficulty,
+                    positionHistory = hashes,
+                    preferCloudHint = true
+                )
+                hintMove = decision.bestMove
+                evalWhiteCp = decision.evalWhiteCp
+                mateWhite = decision.mateInMovesWhite
+                engineSourceLabel = decision.sourceLabel
+                principalVariationCz = decision.principalVariationCz
+                selectedSquare = decision.bestMove.from
+                statusToast = "Doporučený tah: ${decision.principalVariationCz.substringBefore(' ').ifBlank { decision.bestMove.toUci() }}"
+            } finally {
+                isHintCalculating = false
+            }
         }
+    }
+
+    fun handleResignGame() {
+        if (status.isFinished || moves.isEmpty()) return
+        val currentTurnSide = statesHistory.last().sideToMove
+        val resignedWinner = if (playMode == PlayMode.VS_AUTOMAT) {
+            playerSide.opposite
+        } else {
+            currentTurnSide.opposite
+        }
+        val endSt = if (resignedWinner == PieceColor.WHITE) {
+            GameStatus.RESIGNED_WHITE_WINS
+        } else {
+            GameStatus.RESIGNED_BLACK_WINS
+        }
+        status = endSt
+        playSfx(ChessSoundEffect.GAME_OVER)
+        persistCurrentSnapshot(snapStatus = endSt)
     }
 
     val topSide = if (boardFlipped) PieceColor.WHITE else PieceColor.BLACK
@@ -618,7 +644,6 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
         val isWideLayout = maxWidth > 680.dp || maxWidth > maxHeight * 1.12f
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // Horni lista aplikace
             Surface(
                 tonalElevation = 2.dp,
                 color = MaterialTheme.colorScheme.surface,
@@ -698,7 +723,6 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
             }
 
             if (isWideLayout) {
-                // Siroky rezim pro iPad, skladacky a rezim na sirku
                 Row(
                     modifier = Modifier
                         .weight(1f)
@@ -799,26 +823,11 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
                             onUndo = ::handleUndoMove,
                             onHint = ::requestCoachHint,
                             onFlip = { manualFlip = !manualFlip },
-                            onResign = {
-                                val resignedWinner = if (playMode == PlayMode.VS_AUTOMAT) {
-                                    playerSide.opposite
-                                } else {
-                                    liveState.sideToMove.opposite
-                                }
-                                val endSt = if (resignedWinner == PieceColor.WHITE) {
-                                    GameStatus.RESIGNED_WHITE_WINS
-                                } else {
-                                    GameStatus.RESIGNED_BLACK_WINS
-                                }
-                                status = endSt
-                                playSfx(ChessSoundEffect.GAME_OVER)
-                                persistCurrentSnapshot(snapStatus = endSt)
-                            }
+                            onResign = ::handleResignGame
                         )
                     }
                 }
             } else {
-                // Portretni rezim pro telefony
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -906,26 +915,11 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
                         onUndo = ::handleUndoMove,
                         onHint = ::requestCoachHint,
                         onFlip = { manualFlip = !manualFlip },
-                        onResign = {
-                            val resignedWinner = if (playMode == PlayMode.VS_AUTOMAT) {
-                                playerSide.opposite
-                            } else {
-                                liveState.sideToMove.opposite
-                            }
-                            val endSt = if (resignedWinner == PieceColor.WHITE) {
-                                GameStatus.RESIGNED_WHITE_WINS
-                            } else {
-                                GameStatus.RESIGNED_BLACK_WINS
-                            }
-                            status = endSt
-                            playSfx(ChessSoundEffect.GAME_OVER)
-                            persistCurrentSnapshot(snapStatus = endSt)
-                        }
+                        onResign = ::handleResignGame
                     )
                 }
             }
 
-            // Zapati s autorskym podpisem
             Text(
                 text = "© 2026 Created by Pavel Mareš",
                 style = MaterialTheme.typography.labelSmall,
@@ -937,9 +931,8 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
         }
     }
 
-    // Dialog pro promeny pesce
     if (pendingPromotionMoves.isNotEmpty()) {
-        val promoColor = liveState.sideToMove
+        val promoColor = statesHistory.last().sideToMove
         AlertDialog(
             onDismissRequest = { pendingPromotionMoves = emptyList() },
             title = { Text("Zvol figuru pro proměnu pěšce", fontWeight = FontWeight.Bold) },
@@ -983,7 +976,6 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
         )
     }
 
-    // Dialog Nova hra a nastaveni automatu
     if (showNewGameDialog) {
         NewGameSettingsDialog(
             initialMode = playMode,
@@ -1013,7 +1005,6 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
         )
     }
 
-    // Dialog FEN / PGN export a import vlastni pozice
     if (showFenPgnDialog) {
         val currentFenText = ChessRules.toFen(displayedState)
         val pgnText = ChessRules.exportPgn(
@@ -1112,7 +1103,6 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
         )
     }
 
-    // Dialog Online ELO ucet, Spravce hesel a zebricek
     if (showAccountDialog) {
         OnlineAccountAndLeaderboardDialog(
             currentProfile = playerProfile,
@@ -1544,7 +1534,7 @@ private fun ActionToolbarRow(
                 .weight(1f)
                 .heightIn(min = 48.dp)
         ) {
-            Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(Icons.AutoirroredFallbackUndo, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(4.dp))
             Text("Zpět", fontSize = 12.sp, maxLines = 1)
         }
@@ -1599,6 +1589,9 @@ private fun ActionToolbarRow(
         }
     }
 }
+
+private val Icons.AutoirroredFallbackUndo
+    get() = Icons.AutoMirrored.Filled.Undo
 
 @Composable
 private fun NewGameSettingsDialog(
@@ -1790,7 +1783,6 @@ private fun OnlineAccountAndLeaderboardDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    // Tlacitko Spravce hesel VYHRADNE pri credentialBridge.isSupported == true (Android)
                     if (credentialBridge.isSupported) {
                         OutlinedButton(
                             onClick = {
