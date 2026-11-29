@@ -139,8 +139,8 @@ enum class GameStatus(
     DRAW_INSUFFICIENT_MATERIAL(true, "Remíza pro nedostatek materiálu", "Žádná strana nemůže dát technicky mat", null, "1/2-1/2"),
     TIMEOUT_WHITE_WINS(true, "Černý překročil čas", "Bílý vítězí na čas", PieceColor.WHITE, "1-0"),
     TIMEOUT_BLACK_WINS(true, "Bílý překročil čas", "Černý vítězí na čas", PieceColor.BLACK, "0-1"),
-    RESIGNED_WHITE_WINS(true, "Černý se vzdal", "Bílý vítězí vzdáním soupeře", PieceColor.WHITE, "1-0"),
-    RESIGNED_BLACK_WINS(true, "Bílý se vzdal", "Černý vítězí vzdáním soupeře", PieceColor.BLACK, "0-1"),
+    RESIGNED_WHITE_WINS(true, "Černý vzdal partii", "Bílý vítězí vzdáním soupeře", PieceColor.WHITE, "1-0"),
+    RESIGNED_BLACK_WINS(true, "Bílý vzdal partii", "Černý vítězí vzdáním soupeře", PieceColor.BLACK, "0-1"),
     DRAW_AGREED(true, "Smír dohodou", "Partie skončila remízou", null, "1/2-1/2")
 }
 
@@ -157,7 +157,7 @@ enum class BotDifficulty(
 ) {
     UCEN(
         titleCz = "Učeň",
-        subtitleCz = "Ideální pro výuku a klidné partie",
+        subtitleCz = "Klidné tempo pro seznámení s královskou hrou",
         approxElo = 800,
         maxOfflineDepth = 2,
         offlineTimeBudgetMs = 180L,
@@ -166,7 +166,7 @@ enum class BotDifficulty(
         useCloudApis = false
     ),
     REKREACNI(
-        titleCz = "Rekreační hráč",
+        titleCz = "Dvořan",
         subtitleCz = "Hraje přirozeně, občas přehlédne taktiku",
         approxElo = 1200,
         maxOfflineDepth = 3,
@@ -176,7 +176,7 @@ enum class BotDifficulty(
         useCloudApis = false
     ),
     KLUBOVY(
-        titleCz = "Klubový šachista",
+        titleCz = "Rytíř (Klubový hráč)",
         subtitleCz = "Pevná zahájení a taktický postřeh",
         approxElo = 1600,
         maxOfflineDepth = 4,
@@ -196,7 +196,7 @@ enum class BotDifficulty(
         useCloudApis = false
     ),
     MISTR_OFFLINE(
-        titleCz = "Mistr (Offline)",
+        titleCz = "Královský mistr (Offline)",
         subtitleCz = "Plný výkon vestavěného KMP enginu bez internetu",
         approxElo = 2150,
         maxOfflineDepth = 8,
@@ -242,9 +242,16 @@ enum class PlayMode(val labelCz: String) {
 
 @Serializable
 enum class BoardPalette(val labelCz: String) {
+    KRALOVSKY_MAHAGON("Královský mahagon"),
+    CISARSKY_MRAMOR("Císařský mramor"),
     SMARAGD("Turnajový smaragd"),
-    DREVO("Klasické dřevo"),
-    BRIDLICE("Noční břidlice")
+    OBSIDIAN("Noční obsidián")
+}
+
+@Serializable
+enum class PieceVisualStyle(val labelCz: String, val shortBadge: String) {
+    ROYAL_3D("3D Královské", "3D"),
+    CLASSIC_2D("2D Turnajové", "2D")
 }
 
 @Serializable

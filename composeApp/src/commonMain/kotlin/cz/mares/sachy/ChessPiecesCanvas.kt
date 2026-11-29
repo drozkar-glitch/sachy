@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -21,6 +20,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -44,44 +44,93 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 
-data class BoardThemeColors(
-    val lightSquare: Color,
-    val darkSquare: Color,
-    val lastMoveHighlight: Color,
-    val selectedHighlight: Color,
-    val coordOnLight: Color,
-    val coordOnDark: Color,
-    val borderColor: Color
+data class RoyalBoardThemeColors(
+    val frameOuter: Color,
+    val frameInner: Color,
+    val goldLight: Color,
+    val goldMid: Color,
+    val goldDeep: Color,
+    val lightSquareTop: Color,
+    val lightSquareBottom: Color,
+    val darkSquareTop: Color,
+    val darkSquareBottom: Color,
+    val grainLight: Color,
+    val grainDark: Color,
+    val lastMoveGlow: Color,
+    val lastMoveBorder: Color,
+    val selectedGlow: Color,
+    val coordGold: Color
 )
 
-fun resolveBoardColors(palette: BoardPalette, isDarkTheme: Boolean): BoardThemeColors {
+fun resolveRoyalBoardColors(palette: BoardPalette, isDarkTheme: Boolean): RoyalBoardThemeColors {
     return when (palette) {
-        BoardPalette.SMARAGD -> BoardThemeColors(
-            lightSquare = if (isDarkTheme) Color(0xFFDCE6DF) else Color(0xFFEEEED2),
-            darkSquare = if (isDarkTheme) Color(0xFF2E7D5B) else Color(0xFF4E8C62),
-            lastMoveHighlight = Color(0x66FACC15),
-            selectedHighlight = Color(0x8838BDF8),
-            coordOnLight = Color(0xFF2B593F),
-            coordOnDark = Color(0xFFEAF4EE),
-            borderColor = if (isDarkTheme) Color(0xFF1E293B) else Color(0xFF334155)
+        BoardPalette.KRALOVSKY_MAHAGON -> RoyalBoardThemeColors(
+            frameOuter = Color(0xFF2B1109),
+            frameInner = Color(0xFF4A1F12),
+            goldLight = Color(0xFFFDE68A),
+            goldMid = Color(0xFFD97706),
+            goldDeep = Color(0xFF78350F),
+            lightSquareTop = Color(0xFFF7E7CE),
+            lightSquareBottom = Color(0xFFEAD0A8),
+            darkSquareTop = Color(0xFF8B4726),
+            darkSquareBottom = Color(0xFF6B3116),
+            grainLight = Color(0x1892400E),
+            grainDark = Color(0x26250B03),
+            lastMoveGlow = Color(0x52FBBF24),
+            lastMoveBorder = Color(0xCCF59E0B),
+            selectedGlow = Color(0x80F59E0B),
+            coordGold = Color(0xFFFDE68A)
         )
-        BoardPalette.DREVO -> BoardThemeColors(
-            lightSquare = Color(0xFFF0D9B5),
-            darkSquare = Color(0xFFB58863),
-            lastMoveHighlight = Color(0x66FDE047),
-            selectedHighlight = Color(0x8010B981),
-            coordOnLight = Color(0xFF8C5E3C),
-            coordOnDark = Color(0xFFFDF3E7),
-            borderColor = Color(0xFF5C3D28)
+        BoardPalette.CISARSKY_MRAMOR -> RoyalBoardThemeColors(
+            frameOuter = Color(0xFF14181F),
+            frameInner = Color(0xFF262D38),
+            goldLight = Color(0xFFFEF3C7),
+            goldMid = Color(0xFFD4AF37),
+            goldDeep = Color(0xFF7C5E10),
+            lightSquareTop = Color(0xFFF8FAFC),
+            lightSquareBottom = Color(0xFFE2E8F0),
+            darkSquareTop = Color(0xFF3B4657),
+            darkSquareBottom = Color(0xFF232B38),
+            grainLight = Color(0x1864748B),
+            grainDark = Color(0x280F172A),
+            lastMoveGlow = Color(0x4DFBBF24),
+            lastMoveBorder = Color(0xFFD4AF37),
+            selectedGlow = Color(0x7538BDF8),
+            coordGold = Color(0xFFFDE68A)
         )
-        BoardPalette.BRIDLICE -> BoardThemeColors(
-            lightSquare = Color(0xFFCBD5E1),
-            darkSquare = Color(0xFF475569),
-            lastMoveHighlight = Color(0x6638BDF8),
-            selectedHighlight = Color(0x8010B981),
-            coordOnLight = Color(0xFF334155),
-            coordOnDark = Color(0xFFE2E8F0),
-            borderColor = Color(0xFF0F172A)
+        BoardPalette.SMARAGD -> RoyalBoardThemeColors(
+            frameOuter = Color(0xFF071F17),
+            frameInner = Color(0xFF10382B),
+            goldLight = Color(0xFFFDE68A),
+            goldMid = Color(0xFFD97706),
+            goldDeep = Color(0xFF78350F),
+            lightSquareTop = if (isDarkTheme) Color(0xFFE5EFE9) else Color(0xFFF1F5E8),
+            lightSquareBottom = if (isDarkTheme) Color(0xFFCFDFD6) else Color(0xFFDCE6CE),
+            darkSquareTop = Color(0xFF287354),
+            darkSquareBottom = Color(0xFF19523A),
+            grainLight = Color(0x1419523A),
+            grainDark = Color(0x24052E16),
+            lastMoveGlow = Color(0x52FACC15),
+            lastMoveBorder = Color(0xCCF59E0B),
+            selectedGlow = Color(0x7834D399),
+            coordGold = Color(0xFFFDE68A)
+        )
+        BoardPalette.OBSIDIAN -> RoyalBoardThemeColors(
+            frameOuter = Color(0xFF070B14),
+            frameInner = Color(0xFF131C2E),
+            goldLight = Color(0xFFFDE68A),
+            goldMid = Color(0xFFC89B3C),
+            goldDeep = Color(0xFF6B4E16),
+            lightSquareTop = Color(0xFFD8E1EC),
+            lightSquareBottom = Color(0xFFBCC9D8),
+            darkSquareTop = Color(0xFF334155),
+            darkSquareBottom = Color(0xFF1E293B),
+            grainLight = Color(0x16334155),
+            grainDark = Color(0x28090D16),
+            lastMoveGlow = Color(0x4DF59E0B),
+            lastMoveBorder = Color(0xCCFBBF24),
+            selectedGlow = Color(0x7838BDF8),
+            coordGold = Color(0xFFFDE68A)
         )
     }
 }
@@ -116,25 +165,32 @@ fun EvaluationBar(
 
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
-            .background(if (topIsBlack) Color(0xFFF8FAFC) else Color(0xFF1E293B))
+            .shadow(4.dp, RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(10.dp))
+            .border(
+                width = 1.2.dp,
+                brush = Brush.verticalGradient(
+                    listOf(Color(0xFFFDE68A), Color(0xFFB45309), Color(0xFFF59E0B))
+                ),
+                shape = RoundedCornerShape(10.dp)
+            )
+            .background(if (topIsBlack) Color(0xFFF7EFE2) else Color(0xFF111827))
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .fillMaxHeight(topFraction.coerceIn(0.02f, 0.98f))
-                    .background(if (topIsBlack) Color(0xFF1E293B) else Color(0xFFF8FAFC))
+                    .background(if (topIsBlack) Color(0xFF111827) else Color(0xFFF7EFE2))
             )
         }
 
         Text(
             text = labelText,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Bold,
+            fontSize = 8.5.sp,
+            fontWeight = FontWeight.ExtraBold,
             maxLines = 1,
-            color = if (whiteAdvantage) Color(0xFF0F172A) else Color(0xFFF8FAFC),
+            color = if (whiteAdvantage) Color(0xFF1E140A) else Color(0xFFFDE68A),
             modifier = Modifier
                 .align(
                     if ((whiteAdvantage && !flipped) || (!whiteAdvantage && flipped)) {
@@ -152,16 +208,30 @@ fun EvaluationBar(
 fun SinglePieceIcon(
     pieceType: PieceType,
     pieceColor: PieceColor,
+    pieceStyle: PieceVisualStyle = PieceVisualStyle.ROYAL_3D,
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier) {
         val side = size.minDimension
-        drawStauntonPiece(
-            piece = pieceType.code * pieceColor.sign,
-            left = (size.width - side) / 2f,
-            top = (size.height - side) / 2f,
-            cellSize = side
-        )
+        val signedPiece = pieceType.code * pieceColor.sign
+        val left = (size.width - side) / 2f
+        val top = (size.height - side) / 2f
+        if (pieceStyle == PieceVisualStyle.ROYAL_3D) {
+            drawRoyal3DPiece(
+                piece = signedPiece,
+                left = left,
+                top = top,
+                cellSize = side,
+                drawBoardShadow = false
+            )
+        } else {
+            drawClassic2DPiece(
+                piece = signedPiece,
+                left = left,
+                top = top,
+                cellSize = side
+            )
+        }
     }
 }
 
@@ -170,6 +240,7 @@ fun InteractiveChessBoard(
     state: ChessGameState,
     flipped: Boolean,
     palette: BoardPalette,
+    pieceStyle: PieceVisualStyle,
     isDarkTheme: Boolean,
     selectedSquare: Int,
     legalTargetsForSelected: List<ChessMove>,
@@ -178,7 +249,7 @@ fun InteractiveChessBoard(
     onSquareTap: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val colors = resolveBoardColors(palette, isDarkTheme)
+    val colors = resolveRoyalBoardColors(palette, isDarkTheme)
     val textMeasurer = rememberTextMeasurer()
     val currentOnSquareTap by rememberUpdatedState(onSquareTap)
     val currentFlipped by rememberUpdatedState(flipped)
@@ -191,19 +262,27 @@ fun InteractiveChessBoard(
 
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .border(2.dp, colors.borderColor, RoundedCornerShape(14.dp))
+            .shadow(12.dp, RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(18.dp))
     ) {
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
                 .pointerInput(Unit) {
                     detectTapGestures { offset ->
-                        val cellW = size.width / 8f
-                        val cellH = size.height / 8f
-                        if (cellW <= 0f || cellH <= 0f) return@detectTapGestures
-                        val col = (offset.x / cellW).toInt().coerceIn(0, 7)
-                        val row = (offset.y / cellH).toInt().coerceIn(0, 7)
+                        val total = size.minDimension
+                        if (total <= 0f) return@detectTapGestures
+                        val frame = total * 0.064f
+                        val playArea = total - frame * 2f
+                        if (playArea <= 0f) return@detectTapGestures
+                        val relX = offset.x - frame
+                        val relY = offset.y - frame
+                        if (relX < 0f || relY < 0f || relX >= playArea || relY >= playArea) {
+                            return@detectTapGestures
+                        }
+                        val cell = playArea / 8f
+                        val col = (relX / cell).toInt().coerceIn(0, 7)
+                        val row = (relY / cell).toInt().coerceIn(0, 7)
                         val isFlippedNow = currentFlipped
                         val file = if (isFlippedNow) 7 - col else col
                         val rank = if (isFlippedNow) row else 7 - row
@@ -211,109 +290,277 @@ fun InteractiveChessBoard(
                     }
                 }
         ) {
-            val cell = size.minDimension / 8f
-            val legalSet = legalTargetsForSelected.associateBy { it.to }
+            val total = size.minDimension
+            val frame = total * 0.064f
+            val playSize = total - frame * 2f
+            val cell = playSize / 8f
+            val legalMap = legalTargetsForSelected.associateBy { it.to }
 
+            // 1. Masivni kralovsky zkoseny ram sachovnice
+            drawRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(colors.frameInner, colors.frameOuter, colors.frameInner, colors.frameOuter),
+                    start = Offset.Zero,
+                    end = Offset(total, total)
+                ),
+                topLeft = Offset.Zero,
+                size = Size(total, total)
+            )
+
+            // Vnejsi zlaty lem ramu
+            val outerGoldBrush = Brush.linearGradient(
+                colors = listOf(colors.goldLight, colors.goldMid, colors.goldDeep, colors.goldLight),
+                start = Offset.Zero,
+                end = Offset(total, total)
+            )
+            drawRoundRect(
+                brush = outerGoldBrush,
+                topLeft = Offset(total * 0.006f, total * 0.006f),
+                size = Size(total * 0.988f, total * 0.988f),
+                cornerRadius = CornerRadius(total * 0.045f),
+                style = Stroke(width = (total * 0.008f).coerceAtLeast(1.8f))
+            )
+
+            // Vnitrni dvojita zlata intarzie kolem hraci plochy
+            val inlayPad = frame * 0.16f
+            drawRect(
+                brush = outerGoldBrush,
+                topLeft = Offset(frame - inlayPad, frame - inlayPad),
+                size = Size(playSize + inlayPad * 2f, playSize + inlayPad * 2f),
+                style = Stroke(width = (total * 0.0055f).coerceAtLeast(1.4f))
+            )
+
+            // 4 zlate rohove medailonky na ramu
+            val cornerCenters = arrayOf(
+                Offset(frame * 0.5f, frame * 0.5f),
+                Offset(total - frame * 0.5f, frame * 0.5f),
+                Offset(frame * 0.5f, total - frame * 0.5f),
+                Offset(total - frame * 0.5f, total - frame * 0.5f)
+            )
+            for (cc in cornerCenters) {
+                drawCircle(color = colors.goldDeep, radius = frame * 0.16f, center = cc)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(colors.goldLight, colors.goldMid, colors.goldDeep),
+                        center = Offset(cc.x - frame * 0.04f, cc.y - frame * 0.04f),
+                        radius = (frame * 0.18f).coerceAtLeast(1f)
+                    ),
+                    radius = frame * 0.13f,
+                    center = cc
+                )
+            }
+
+            // Gravirovane zlate souradnice A-H a 1-8 primo v ramu
+            val coordStyle = TextStyle(
+                fontSize = (frame * 0.44f).toSp(),
+                fontWeight = FontWeight.ExtraBold,
+                color = colors.coordGold
+            )
+            for (idx in 0..7) {
+                val file = if (flipped) 7 - idx else idx
+                val rank = if (flipped) idx else 7 - idx
+                val fileLabel = ('A'.code + file).toChar().toString()
+                val rankLabel = ('1'.code + rank).toChar().toString()
+
+                val fRes = textMeasurer.measure(fileLabel, style = coordStyle)
+                val cx = frame + (idx + 0.5f) * cell
+                drawText(
+                    fRes,
+                    topLeft = Offset(cx - fRes.size.width / 2f, (frame - inlayPad - fRes.size.height) / 2f)
+                )
+                drawText(
+                    fRes,
+                    topLeft = Offset(cx - fRes.size.width / 2f, total - frame + inlayPad + (frame - inlayPad - fRes.size.height) / 2f)
+                )
+
+                val rRes = textMeasurer.measure(rankLabel, style = coordStyle)
+                val cy = frame + (idx + 0.5f) * cell
+                drawText(
+                    rRes,
+                    topLeft = Offset((frame - inlayPad - rRes.size.width) / 2f, cy - rRes.size.height / 2f)
+                )
+                drawText(
+                    rRes,
+                    topLeft = Offset(total - frame + inlayPad + (frame - inlayPad - rRes.size.width) / 2f, cy - rRes.size.height / 2f)
+                )
+            }
+
+            // 2. Samotna policka 8x8 s uslechtilou kresbou dreva / mramoru
             for (row in 0..7) {
                 for (col in 0..7) {
                     val file = if (flipped) 7 - col else col
                     val rank = if (flipped) row else 7 - row
                     val sq = ChessSquare.of(file, rank)
                     val isLight = ((file + rank) and 1) == 1
-                    val left = col * cell
-                    val top = row * cell
+                    val left = frame + col * cell
+                    val top = frame + row * cell
 
                     drawRect(
-                        color = if (isLight) colors.lightSquare else colors.darkSquare,
+                        brush = Brush.linearGradient(
+                            colors = if (isLight) {
+                                listOf(colors.lightSquareTop, colors.lightSquareBottom)
+                            } else {
+                                listOf(colors.darkSquareTop, colors.darkSquareBottom)
+                            },
+                            start = Offset(left, top),
+                            end = Offset(left + cell, top + cell)
+                        ),
                         topLeft = Offset(left, top),
                         size = Size(cell, cell)
                     )
 
+                    // Jemna textura (leta dreva / zilkovani mramoru)
+                    val grainColor = if (isLight) colors.grainLight else colors.grainDark
+                    val seedShift = ((sq * 7 + 3) % 5) * 0.04f
+                    drawLine(
+                        color = grainColor,
+                        start = Offset(left + cell * 0.08f, top + cell * (0.26f + seedShift)),
+                        end = Offset(left + cell * 0.92f, top + cell * (0.20f + seedShift)),
+                        strokeWidth = (cell * 0.025f).coerceAtLeast(0.8f),
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = grainColor,
+                        start = Offset(left + cell * 0.12f, top + cell * (0.68f - seedShift)),
+                        end = Offset(left + cell * 0.88f, top + cell * (0.74f - seedShift)),
+                        strokeWidth = (cell * 0.022f).coerceAtLeast(0.8f),
+                        cap = StrokeCap.Round
+                    )
+
+                    // Zvyrazneni posledniho tahu
                     if (lastMove != null && (sq == lastMove.from || sq == lastMove.to)) {
                         drawRect(
-                            color = colors.lastMoveHighlight,
+                            color = colors.lastMoveGlow,
                             topLeft = Offset(left, top),
                             size = Size(cell, cell)
                         )
+                        drawRect(
+                            color = colors.lastMoveBorder,
+                            topLeft = Offset(left + cell * 0.03f, top + cell * 0.03f),
+                            size = Size(cell * 0.94f, cell * 0.94f),
+                            style = Stroke(width = (cell * 0.045f).coerceAtLeast(1.2f))
+                        )
                     }
 
+                    // Zvyrazneni vybraneho pole se zlatou zari
                     if (sq == selectedSquare) {
                         drawRect(
-                            color = colors.selectedHighlight,
+                            brush = Brush.radialGradient(
+                                colors = listOf(Color(0xAAFDE68A), colors.selectedGlow, Color(0x33D97706)),
+                                center = Offset(left + cell / 2f, top + cell / 2f),
+                                radius = (cell * 0.72f).coerceAtLeast(1f)
+                            ),
                             topLeft = Offset(left, top),
                             size = Size(cell, cell)
                         )
+                        drawRect(
+                            color = colors.goldLight,
+                            topLeft = Offset(left + cell * 0.035f, top + cell * 0.035f),
+                            size = Size(cell * 0.93f, cell * 0.93f),
+                            style = Stroke(width = (cell * 0.055f).coerceAtLeast(1.5f))
+                        )
                     }
 
+                    // Kral v sachu - kralovsky purpurovy alarm
                     if (sq == inCheckKingSq) {
                         drawRect(
                             brush = Brush.radialGradient(
-                                colors = listOf(Color(0xCCEF4444), Color(0x55DC2626), Color.Transparent),
+                                colors = listOf(Color(0xEEEF4444), Color(0x88B91C1C), Color.Transparent),
                                 center = Offset(left + cell / 2f, top + cell / 2f),
-                                radius = cell * 0.72f
+                                radius = (cell * 0.76f).coerceAtLeast(1f)
                             ),
                             topLeft = Offset(left, top),
                             size = Size(cell, cell)
                         )
                     }
+                }
+            }
 
-                    if (col == 0) {
-                        val rankChar = ('1'.code + rank).toChar().toString()
-                        val res = textMeasurer.measure(
-                            text = rankChar,
-                            style = TextStyle(
-                                fontSize = (cell * 0.21f).toSp(),
-                                fontWeight = FontWeight.Bold,
-                                color = if (isLight) colors.coordOnLight else colors.coordOnDark
-                            )
-                        )
-                        drawText(res, topLeft = Offset(left + cell * 0.06f, top + cell * 0.04f))
-                    }
-                    if (row == 7) {
-                        val fileChar = ('a'.code + file).toChar().toString()
-                        val res = textMeasurer.measure(
-                            text = fileChar,
-                            style = TextStyle(
-                                fontSize = (cell * 0.21f).toSp(),
-                                fontWeight = FontWeight.Bold,
-                                color = if (isLight) colors.coordOnLight else colors.coordOnDark
-                            )
-                        )
-                        drawText(
-                            res,
-                            topLeft = Offset(
-                                left + cell - res.size.width - cell * 0.06f,
-                                top + cell - res.size.height - cell * 0.03f
-                            )
-                        )
-                    }
+            // Vnitrni stin zapustene desky pod ramem
+            val shadowDepth = cell * 0.14f
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color(0x55000000), Color.Transparent),
+                    startY = frame,
+                    endY = frame + shadowDepth
+                ),
+                topLeft = Offset(frame, frame),
+                size = Size(playSize, shadowDepth)
+            )
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(Color(0x44000000), Color.Transparent),
+                    startX = frame,
+                    endX = frame + shadowDepth
+                ),
+                topLeft = Offset(frame, frame),
+                size = Size(shadowDepth, playSize)
+            )
 
+            // 3. Vykresleni samotnych figur (od horni rady dolu pro spravny 3D prekryv!)
+            for (row in 0..7) {
+                for (col in 0..7) {
+                    val file = if (flipped) 7 - col else col
+                    val rank = if (flipped) row else 7 - row
+                    val sq = ChessSquare.of(file, rank)
+                    val left = frame + col * cell
+                    val top = frame + row * cell
                     val piece = state.board[sq]
+
                     if (piece != 0) {
-                        drawStauntonPiece(piece = piece, left = left, top = top, cellSize = cell)
+                        if (pieceStyle == PieceVisualStyle.ROYAL_3D) {
+                            drawRoyal3DPiece(
+                                piece = piece,
+                                left = left,
+                                top = top,
+                                cellSize = cell,
+                                drawBoardShadow = true
+                            )
+                        } else {
+                            drawClassic2DPiece(
+                                piece = piece,
+                                left = left,
+                                top = top,
+                                cellSize = cell
+                            )
+                        }
                     }
 
-                    val legalMoveHere = legalSet[sq]
+                    // Indikatory legalnich cilovych poli (3D drahokam / zlaty prstenec)
+                    val legalMoveHere = legalMap[sq]
                     if (legalMoveHere != null) {
                         val isCapture = piece != 0 || legalMoveHere.isEnPassant
                         val center = Offset(left + cell / 2f, top + cell / 2f)
                         if (isCapture) {
                             drawCircle(
-                                color = Color(0xAA0F172A),
-                                radius = cell * 0.42f,
+                                color = Color(0xAA000000),
+                                radius = cell * 0.43f,
                                 center = center,
-                                style = Stroke(width = cell * 0.085f)
+                                style = Stroke(width = cell * 0.095f)
                             )
                             drawCircle(
-                                color = Color(0xCC10B981),
-                                radius = cell * 0.42f,
+                                brush = Brush.linearGradient(
+                                    colors = listOf(Color(0xFFFDE68A), Color(0xFF10B981), Color(0xFFF59E0B)),
+                                    start = Offset(left, top),
+                                    end = Offset(left + cell, top + cell)
+                                ),
+                                radius = cell * 0.43f,
                                 center = center,
-                                style = Stroke(width = cell * 0.055f)
+                                style = Stroke(width = cell * 0.065f)
                             )
                         } else {
                             drawCircle(
-                                color = Color(0x880F172A),
-                                radius = cell * 0.16f,
+                                color = Color(0x55000000),
+                                radius = cell * 0.17f,
+                                center = Offset(center.x + cell * 0.02f, center.y + cell * 0.03f)
+                            )
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(Color(0xFFFEF08A), Color(0xFFD97706), Color(0xFF78350F)),
+                                    center = Offset(center.x - cell * 0.04f, center.y - cell * 0.04f),
+                                    radius = (cell * 0.19f).coerceAtLeast(1f)
+                                ),
+                                radius = cell * 0.155f,
                                 center = center
                             )
                         }
@@ -321,36 +568,65 @@ fun InteractiveChessBoard(
                 }
             }
 
+            // 4. Kralovska sipka napovedy
             if (hintMove != null) {
-                drawMoveArrow(move = hintMove, flipped = flipped, cellSize = cell)
+                drawRoyalHintArrow(
+                    move = hintMove,
+                    flipped = flipped,
+                    frameOffset = frame,
+                    cellSize = cell
+                )
             }
         }
     }
 }
 
-private fun DrawScope.drawMoveArrow(move: ChessMove, flipped: Boolean, cellSize: Float) {
+private fun DrawScope.drawRoyalHintArrow(
+    move: ChessMove,
+    flipped: Boolean,
+    frameOffset: Float,
+    cellSize: Float
+) {
     fun centerOf(sq: Int): Offset {
         val f = ChessSquare.fileOf(sq)
         val r = ChessSquare.rankOf(sq)
         val col = if (flipped) 7 - f else f
         val row = if (flipped) r else 7 - r
-        return Offset((col + 0.5f) * cellSize, (row + 0.5f) * cellSize)
+        return Offset(
+            frameOffset + (col + 0.5f) * cellSize,
+            frameOffset + (row + 0.5f) * cellSize
+        )
     }
 
     val start = centerOf(move.from)
     val end = centerOf(move.to)
     val angle = atan2(end.y - start.y, end.x - start.x)
-    val headLen = cellSize * 0.36f
+    val headLen = cellSize * 0.38f
     val lineEnd = Offset(
         end.x - cos(angle) * (headLen * 0.55f),
         end.y - sin(angle) * (headLen * 0.55f)
     )
 
+    // Stin pod sipkou
+    val shadowShift = Offset(cellSize * 0.03f, cellSize * 0.04f)
     drawLine(
-        color = Color(0xCC10B981),
+        color = Color(0x77000000),
+        start = start + shadowShift,
+        end = lineEnd + shadowShift,
+        strokeWidth = cellSize * 0.15f,
+        cap = StrokeCap.Round
+    )
+
+    val arrowBrush = Brush.linearGradient(
+        colors = listOf(Color(0xFFFDE68A), Color(0xFFF59E0B), Color(0xFF10B981)),
+        start = start,
+        end = end
+    )
+    drawLine(
+        brush = arrowBrush,
         start = start,
         end = lineEnd,
-        strokeWidth = cellSize * 0.14f,
+        strokeWidth = cellSize * 0.135f,
         cap = StrokeCap.Round
     )
 
@@ -367,10 +643,469 @@ private fun DrawScope.drawMoveArrow(move: ChessMove, flipped: Boolean, cellSize:
         )
         close()
     }
-    drawPath(path = headPath, color = Color(0xEE10B981))
+    drawPath(path = headPath, color = Color(0xFF10B981))
+    drawPath(
+        path = headPath,
+        color = Color(0xFFFDE68A),
+        style = Stroke(width = (cellSize * 0.03f).coerceAtLeast(1f), join = StrokeJoin.Round)
+    )
 }
 
-fun DrawScope.drawStauntonPiece(piece: Int, left: Float, top: Float, cellSize: Float) {
+fun DrawScope.drawRoyal3DPiece(
+    piece: Int,
+    left: Float,
+    top: Float,
+    cellSize: Float,
+    drawBoardShadow: Boolean = true
+) {
+    val isWhite = piece > 0
+    val absCode = abs(piece)
+
+    fun px(nx: Float): Float = left + nx * cellSize
+    fun py(ny: Float): Float = top + ny * cellSize
+
+    // Valcove 3D stinovani slonoviny (Bily) vs. lesteneho ebenu (Cerny)
+    val cylinderBrush = if (isWhite) {
+        Brush.linearGradient(
+            colorStops = arrayOf(
+                0.00f to Color(0xFFD6CFC2),
+                0.24f to Color(0xFFFFFFFF),
+                0.52f to Color(0xFFF7EFE1),
+                0.80f to Color(0xFFC7B69C),
+                1.00f to Color(0xFF917F65)
+            ),
+            start = Offset(px(0.18f), py(0.5f)),
+            end = Offset(px(0.82f), py(0.5f))
+        )
+    } else {
+        Brush.linearGradient(
+            colorStops = arrayOf(
+                0.00f to Color(0xFF3E4C5E),
+                0.22f to Color(0xFF64748B),
+                0.48f to Color(0xFF1E293B),
+                0.78f to Color(0xFF090D16),
+                1.00f to Color(0xFF273449)
+            ),
+            start = Offset(px(0.18f), py(0.5f)),
+            end = Offset(px(0.82f), py(0.5f))
+        )
+    }
+
+    val goldBrush = Brush.linearGradient(
+        colorStops = arrayOf(
+            0.00f to Color(0xFF92400E),
+            0.30f to Color(0xFFFEF08A),
+            0.62f to Color(0xFFF59E0B),
+            1.00f to Color(0xFF78350F)
+        ),
+        start = Offset(px(0.20f), py(0.5f)),
+        end = Offset(px(0.80f), py(0.5f))
+    )
+
+    val contourColor = if (isWhite) Color(0xFF2B2118) else Color(0xCC05080F)
+    val rimLightColor = if (isWhite) Color(0xAAFFFFFF) else Color(0x66FDE68A)
+    val strokeW = (cellSize * 0.034f).coerceAtLeast(1.1f)
+
+    // 1. Sikmy 3D vrzeny stin na desku
+    if (drawBoardShadow) {
+        drawOval(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0x66000000), Color(0x28000000), Color.Transparent),
+                center = Offset(px(0.57f), py(0.86f)),
+                radius = (cellSize * 0.40f).coerceAtLeast(1f)
+            ),
+            topLeft = Offset(px(0.19f), py(0.76f)),
+            size = Size(cellSize * 0.74f, cellSize * 0.19f)
+        )
+    }
+
+    // Pomocna kresba soustruzeneho 3D podstavce se zlatym lemem
+    fun drawPedestal3D(widthFactor: Float = 1.0f) {
+        val halfW = 0.31f * widthFactor
+        val waistHalfW = 0.22f * widthFactor
+
+        // Spodni zlaty prstenec
+        drawOval(
+            brush = goldBrush,
+            topLeft = Offset(px(0.5f - halfW), py(0.79f)),
+            size = Size(cellSize * halfW * 2f, cellSize * 0.125f)
+        )
+        drawOval(
+            color = contourColor,
+            topLeft = Offset(px(0.5f - halfW), py(0.79f)),
+            size = Size(cellSize * halfW * 2f, cellSize * 0.125f),
+            style = Stroke(width = strokeW * 0.85f)
+        )
+
+        // Soustruzeny prechod podstavce
+        val torus = Path().apply {
+            moveTo(px(0.5f - halfW * 0.94f), py(0.83f))
+            cubicTo(
+                px(0.5f - halfW * 0.96f), py(0.75f),
+                px(0.5f - waistHalfW), py(0.74f),
+                px(0.5f - waistHalfW), py(0.70f)
+            )
+            lineTo(px(0.5f + waistHalfW), py(0.70f))
+            cubicTo(
+                px(0.5f + waistHalfW), py(0.74f),
+                px(0.5f + halfW * 0.96f), py(0.75f),
+                px(0.5f + halfW * 0.94f), py(0.83f)
+            )
+            cubicTo(
+                px(0.5f + halfW * 0.55f), py(0.885f),
+                px(0.5f - halfW * 0.55f), py(0.885f),
+                px(0.5f - halfW * 0.94f), py(0.83f)
+            )
+            close()
+        }
+        drawPath(torus, brush = cylinderBrush)
+        drawPath(torus, color = contourColor, style = Stroke(width = strokeW, join = StrokeJoin.Round))
+
+        // Zlata prstencova obroucka nad podstavcem
+        drawOval(
+            brush = goldBrush,
+            topLeft = Offset(px(0.5f - waistHalfW * 1.05f), py(0.675f)),
+            size = Size(cellSize * waistHalfW * 2.1f, cellSize * 0.062f)
+        )
+    }
+
+    fun drawSphere3D(cxNorm: Float, cyNorm: Float, radiusNorm: Float, isGold: Boolean = false) {
+        val r = (cellSize * radiusNorm).coerceAtLeast(1f)
+        val center = Offset(px(cxNorm), py(cyNorm))
+        val lightFocus = Offset(center.x - r * 0.32f, center.y - r * 0.34f)
+        val sphereBrush = when {
+            isGold -> Brush.radialGradient(
+                colors = listOf(Color(0xFFFFFBEB), Color(0xFFFBBF24), Color(0xFFB45309), Color(0xFF78350F)),
+                center = lightFocus,
+                radius = (r * 1.45f).coerceAtLeast(1f)
+            )
+            isWhite -> Brush.radialGradient(
+                colors = listOf(Color(0xFFFFFFFF), Color(0xFFF8F2E4), Color(0xFFCBBBA0), Color(0xFF8C7A60)),
+                center = lightFocus,
+                radius = (r * 1.45f).coerceAtLeast(1f)
+            )
+            else -> Brush.radialGradient(
+                colors = listOf(Color(0xFF94A3B8), Color(0xFF334155), Color(0xFF0F172A), Color(0xFF05080F)),
+                center = lightFocus,
+                radius = (r * 1.45f).coerceAtLeast(1f)
+            )
+        }
+        drawCircle(brush = sphereBrush, radius = r, center = center)
+        drawCircle(color = contourColor, radius = r, center = center, style = Stroke(width = strokeW * 0.85f))
+    }
+
+    when (absCode) {
+        1 -> {
+            // 3D KRALOVSKY PESEC
+            drawPedestal3D(widthFactor = 0.86f)
+
+            val stem = Path().apply {
+                moveTo(px(0.32f), py(0.70f))
+                cubicTo(px(0.36f), py(0.58f), px(0.41f), py(0.50f), px(0.42f), py(0.42f))
+                lineTo(px(0.58f), py(0.42f))
+                cubicTo(px(0.59f), py(0.50f), px(0.64f), py(0.58f), px(0.68f), py(0.70f))
+                cubicTo(px(0.58f), py(0.73f), px(0.42f), py(0.73f), px(0.32f), py(0.70f))
+                close()
+            }
+            drawPath(stem, brush = cylinderBrush)
+            drawPath(stem, color = contourColor, style = Stroke(width = strokeW, join = StrokeJoin.Round))
+
+            // Zlaty limecek pod hlavou pesce
+            drawOval(
+                brush = goldBrush,
+                topLeft = Offset(px(0.38f), py(0.395f)),
+                size = Size(cellSize * 0.24f, cellSize * 0.055f)
+            )
+
+            // 3D kulova hlava pesce
+            drawSphere3D(cxNorm = 0.50f, cyNorm = 0.295f, radiusNorm = 0.135f)
+        }
+
+        2 -> {
+            // 3D KRALOVSKY JEZDEC
+            drawPedestal3D(widthFactor = 0.96f)
+
+            // Zlata 3D hriva na zadni strane sije
+            val mane = Path().apply {
+                moveTo(px(0.52f), py(0.18f))
+                cubicTo(px(0.68f), py(0.22f), px(0.76f), py(0.38f), px(0.73f), py(0.56f))
+                cubicTo(px(0.71f), py(0.63f), px(0.68f), py(0.67f), px(0.66f), py(0.70f))
+                lineTo(px(0.56f), py(0.70f))
+                cubicTo(px(0.60f), py(0.56f), px(0.60f), py(0.36f), px(0.52f), py(0.18f))
+                close()
+            }
+            drawPath(mane, brush = goldBrush)
+            drawPath(mane, color = contourColor, style = Stroke(width = strokeW * 0.85f, join = StrokeJoin.Round))
+
+            // Hlavni 3D plastika hlavy a sije hrebce
+            val horse = Path().apply {
+                moveTo(px(0.30f), py(0.70f))
+                cubicTo(px(0.30f), py(0.58f), px(0.36f), py(0.50f), px(0.44f), py(0.44f))
+                cubicTo(px(0.37f), py(0.46f), px(0.28f), py(0.47f), px(0.23f), py(0.43f))
+                cubicTo(px(0.19f), py(0.39f), px(0.20f), py(0.33f), px(0.26f), py(0.28f))
+                cubicTo(px(0.32f), py(0.23f), px(0.38f), py(0.20f), px(0.42f), py(0.18f))
+                lineTo(px(0.40f), py(0.11f))
+                lineTo(px(0.49f), py(0.16f))
+                cubicTo(px(0.58f), py(0.16f), px(0.66f), py(0.25f), px(0.67f), py(0.42f))
+                cubicTo(px(0.68f), py(0.54f), px(0.65f), py(0.63f), px(0.67f), py(0.70f))
+                cubicTo(px(0.56f), py(0.73f), px(0.41f), py(0.73f), px(0.30f), py(0.70f))
+                close()
+            }
+            drawPath(horse, brush = cylinderBrush)
+            drawPath(horse, color = contourColor, style = Stroke(width = strokeW, join = StrokeJoin.Round))
+
+            // Svetelna 3D hrana licni kosti a krku
+            drawLine(
+                color = rimLightColor,
+                start = Offset(px(0.42f), py(0.22f)),
+                end = Offset(px(0.27f), py(0.35f)),
+                strokeWidth = strokeW * 1.15f,
+                cap = StrokeCap.Round
+            )
+
+            // Smaragdovo-zlate oko jezdce
+            drawCircle(color = Color(0xFF0F172A), radius = cellSize * 0.032f, center = Offset(px(0.39f), py(0.27f)))
+            drawCircle(
+                color = if (isWhite) Color(0xFFD97706) else Color(0xFF10B981),
+                radius = cellSize * 0.018f,
+                center = Offset(px(0.388f), py(0.268f))
+            )
+        }
+
+        3 -> {
+            // 3D KRALOVSKY STRELEC
+            drawPedestal3D(widthFactor = 0.94f)
+
+            // Stihly soustruzeny drik
+            val torso = Path().apply {
+                moveTo(px(0.32f), py(0.70f))
+                cubicTo(px(0.36f), py(0.58f), px(0.40f), py(0.51f), px(0.41f), py(0.46f))
+                lineTo(px(0.59f), py(0.46f))
+                cubicTo(px(0.60f), py(0.51f), px(0.64f), py(0.58f), px(0.68f), py(0.70f))
+                close()
+            }
+            drawPath(torso, brush = cylinderBrush)
+            drawPath(torso, color = contourColor, style = Stroke(width = strokeW))
+
+            // Zlaty prstenec pod biskupskou mitrou
+            drawOval(
+                brush = goldBrush,
+                topLeft = Offset(px(0.36f), py(0.435f)),
+                size = Size(cellSize * 0.28f, cellSize * 0.055f)
+            )
+
+            // 3D biskupska mitra
+            val mitre = Path().apply {
+                moveTo(px(0.39f), py(0.45f))
+                cubicTo(px(0.31f), py(0.35f), px(0.36f), py(0.22f), px(0.50f), py(0.16f))
+                cubicTo(px(0.64f), py(0.22f), px(0.69f), py(0.35f), px(0.61f), py(0.45f))
+                cubicTo(px(0.54f), py(0.47f), px(0.46f), py(0.47f), px(0.39f), py(0.45f))
+                close()
+            }
+            drawPath(mitre, brush = cylinderBrush)
+            drawPath(mitre, color = contourColor, style = Stroke(width = strokeW, join = StrokeJoin.Round))
+
+            // Zlata liturgicka sterbina / krizek na mitre
+            drawLine(
+                brush = goldBrush,
+                start = Offset(px(0.43f), py(0.36f)),
+                end = Offset(px(0.57f), py(0.27f)),
+                strokeWidth = strokeW * 1.45f,
+                cap = StrokeCap.Round
+            )
+
+            // Zlata kulicka na vrcholu
+            drawSphere3D(cxNorm = 0.50f, cyNorm = 0.135f, radiusNorm = 0.048f, isGold = true)
+        }
+
+        4 -> {
+            // 3D KRALOVSKA VEZ
+            drawPedestal3D(widthFactor = 0.98f)
+
+            // Valcove telo tvrze
+            val tower = Path().apply {
+                moveTo(px(0.31f), py(0.70f))
+                lineTo(px(0.35f), py(0.34f))
+                lineTo(px(0.65f), py(0.34f))
+                lineTo(px(0.69f), py(0.70f))
+                cubicTo(px(0.58f), py(0.73f), px(0.42f), py(0.73f), px(0.31f), py(0.70f))
+                close()
+            }
+            drawPath(tower, brush = cylinderBrush)
+            drawPath(tower, color = contourColor, style = Stroke(width = strokeW, join = StrokeJoin.Round))
+
+            // Zlaty rimsa pod cimburim
+            drawOval(
+                brush = goldBrush,
+                topLeft = Offset(px(0.31f), py(0.315f)),
+                size = Size(cellSize * 0.38f, cellSize * 0.055f)
+            )
+
+            // Vnitrni tmavy 3D pruhled vrcholem veze (perspektivni hloubka)
+            drawOval(
+                color = Color(0xFF0F172A),
+                topLeft = Offset(px(0.28f), py(0.16f)),
+                size = Size(cellSize * 0.44f, cellSize * 0.085f)
+            )
+
+            // 3D koruna cimburi se zuby
+            val battlements = Path().apply {
+                moveTo(px(0.27f), py(0.33f))
+                lineTo(px(0.27f), py(0.18f))
+                lineTo(px(0.37f), py(0.18f))
+                lineTo(px(0.37f), py(0.24f))
+                lineTo(px(0.44f), py(0.24f))
+                lineTo(px(0.44f), py(0.17f))
+                lineTo(px(0.56f), py(0.17f))
+                lineTo(px(0.56f), py(0.24f))
+                lineTo(px(0.63f), py(0.24f))
+                lineTo(px(0.63f), py(0.18f))
+                lineTo(px(0.73f), py(0.18f))
+                lineTo(px(0.73f), py(0.33f))
+                cubicTo(px(0.60f), py(0.36f), px(0.40f), py(0.36f), px(0.27f), py(0.33f))
+                close()
+            }
+            drawPath(battlements, brush = cylinderBrush)
+            drawPath(battlements, color = contourColor, style = Stroke(width = strokeW, join = StrokeJoin.Round))
+        }
+
+        5 -> {
+            // 3D KRALOVSKA DAMA
+            drawPedestal3D(widthFactor = 1.02f)
+
+            // Stihly kalichovy zivutek damy
+            val gown = Path().apply {
+                moveTo(px(0.30f), py(0.70f))
+                cubicTo(px(0.35f), py(0.56f), px(0.39f), py(0.46f), px(0.37f), py(0.38f))
+                lineTo(px(0.63f), py(0.38f))
+                cubicTo(px(0.61f), py(0.46f), px(0.65f), py(0.56f), px(0.70f), py(0.70f))
+                cubicTo(px(0.58f), py(0.73f), px(0.42f), py(0.73f), px(0.30f), py(0.70f))
+                close()
+            }
+            drawPath(gown, brush = cylinderBrush)
+            drawPath(gown, color = contourColor, style = Stroke(width = strokeW, join = StrokeJoin.Round))
+
+            // Sametova vnitrni klenba koruny
+            drawOval(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFFDC2626), Color(0xFF7F1D1D)),
+                    center = Offset(px(0.46f), py(0.27f)),
+                    radius = (cellSize * 0.20f).coerceAtLeast(1f)
+                ),
+                topLeft = Offset(px(0.30f), py(0.22f)),
+                size = Size(cellSize * 0.40f, cellSize * 0.16f)
+            )
+
+            // 5hrota cisarska 3D koruna damy
+            val crown = Path().apply {
+                moveTo(px(0.33f), py(0.39f))
+                lineTo(px(0.20f), py(0.24f))
+                lineTo(px(0.35f), py(0.32f))
+                lineTo(px(0.36f), py(0.18f))
+                lineTo(px(0.45f), py(0.30f))
+                lineTo(px(0.50f), py(0.15f))
+                lineTo(px(0.55f), py(0.30f))
+                lineTo(px(0.64f), py(0.18f))
+                lineTo(px(0.65f), py(0.32f))
+                lineTo(px(0.80f), py(0.24f))
+                lineTo(px(0.67f), py(0.39f))
+                cubicTo(px(0.57f), py(0.42f), px(0.43f), py(0.42f), px(0.33f), py(0.39f))
+                close()
+            }
+            drawPath(crown, brush = cylinderBrush)
+            drawPath(crown, color = contourColor, style = Stroke(width = strokeW, join = StrokeJoin.Round))
+
+            // Zlaty diadem
+            drawOval(
+                brush = goldBrush,
+                topLeft = Offset(px(0.33f), py(0.365f)),
+                size = Size(cellSize * 0.34f, cellSize * 0.055f)
+            )
+
+            // 5 zlatych 3D perel na spickach koruny
+            val pearls = arrayOf(
+                0.20f to 0.225f,
+                0.36f to 0.165f,
+                0.50f to 0.135f,
+                0.64f to 0.165f,
+                0.80f to 0.225f
+            )
+            for ((cx, cy) in pearls) {
+                drawSphere3D(cxNorm = cx, cyNorm = cy, radiusNorm = 0.034f, isGold = true)
+            }
+        }
+
+        6 -> {
+            // 3D KRAL
+            drawPedestal3D(widthFactor = 1.05f)
+
+            // Majestani plast krale
+            val torso = Path().apply {
+                moveTo(px(0.29f), py(0.70f))
+                cubicTo(px(0.34f), py(0.57f), px(0.38f), py(0.48f), px(0.36f), py(0.41f))
+                lineTo(px(0.64f), py(0.41f))
+                cubicTo(px(0.62f), py(0.48f), px(0.66f), py(0.57f), px(0.71f), py(0.70f))
+                cubicTo(px(0.59f), py(0.73f), px(0.41f), py(0.73f), px(0.29f), py(0.70f))
+                close()
+            }
+            drawPath(torso, brush = cylinderBrush)
+            drawPath(torso, color = contourColor, style = Stroke(width = strokeW, join = StrokeJoin.Round))
+
+            // Purpurova sametova poduska uvnitr kralovske koruny
+            drawOval(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFFEF4444), Color(0xFF7F1D1D)),
+                    center = Offset(px(0.46f), py(0.28f)),
+                    radius = (cellSize * 0.22f).coerceAtLeast(1f)
+                ),
+                topLeft = Offset(px(0.27f), py(0.23f)),
+                size = Size(cellSize * 0.46f, cellSize * 0.17f)
+            )
+
+            // Klenuta cisarska koruna krale
+            val imperialCrown = Path().apply {
+                moveTo(px(0.34f), py(0.41f))
+                cubicTo(px(0.17f), py(0.32f), px(0.24f), py(0.21f), px(0.41f), py(0.25f))
+                cubicTo(px(0.45f), py(0.21f), px(0.55f), py(0.21f), px(0.59f), py(0.25f))
+                cubicTo(px(0.76f), py(0.21f), px(0.83f), py(0.32f), px(0.66f), py(0.41f))
+                cubicTo(px(0.56f), py(0.44f), px(0.44f), py(0.44f), px(0.34f), py(0.41f))
+                close()
+            }
+            drawPath(imperialCrown, brush = cylinderBrush)
+            drawPath(imperialCrown, color = contourColor, style = Stroke(width = strokeW, join = StrokeJoin.Round))
+
+            // Dvojita zlata obroucka koruny
+            drawOval(
+                brush = goldBrush,
+                topLeft = Offset(px(0.33f), py(0.385f)),
+                size = Size(cellSize * 0.34f, cellSize * 0.062f)
+            )
+
+            // Zlaty 3D jablko a kralovsky kriz na vrcholu
+            drawSphere3D(cxNorm = 0.50f, cyNorm = 0.22f, radiusNorm = 0.042f, isGold = true)
+
+            val cross = Path().apply {
+                moveTo(px(0.472f), py(0.20f))
+                lineTo(px(0.472f), py(0.145f))
+                lineTo(px(0.415f), py(0.145f))
+                lineTo(px(0.415f), py(0.098f))
+                lineTo(px(0.472f), py(0.098f))
+                lineTo(px(0.472f), py(0.052f))
+                lineTo(px(0.528f), py(0.052f))
+                lineTo(px(0.528f), py(0.098f))
+                lineTo(px(0.585f), py(0.098f))
+                lineTo(px(0.585f), py(0.145f))
+                lineTo(px(0.528f), py(0.145f))
+                lineTo(px(0.528f), py(0.20f))
+                close()
+            }
+            drawPath(cross, brush = goldBrush)
+            drawPath(cross, color = contourColor, style = Stroke(width = strokeW * 0.85f, join = StrokeJoin.Round))
+        }
+    }
+}
+
+fun DrawScope.drawClassic2DPiece(piece: Int, left: Float, top: Float, cellSize: Float) {
     val isWhite = piece > 0
     val absCode = abs(piece)
     val fillBrush = if (isWhite) {
@@ -386,40 +1121,29 @@ fun DrawScope.drawStauntonPiece(piece: Int, left: Float, top: Float, cellSize: F
             end = Offset(left + cellSize * 0.85f, top + cellSize * 0.9f)
         )
     }
-    val outlineColor = if (isWhite) Color(0xFF0F172A) else Color(0xFFE2E8F0)
+    val outlineColor = if (isWhite) Color(0xFF0F172A) else Color(0xFFFDE68A)
     val innerAccent = if (isWhite) Color(0xFF334155) else Color(0xFF94A3B8)
     val strokeW = (cellSize * 0.042f).coerceAtLeast(1.3f)
 
     fun px(nx: Float): Float = left + nx * cellSize
     fun py(ny: Float): Float = top + ny * cellSize
 
-    drawOval(
-        color = Color(0x38000000),
-        topLeft = Offset(px(0.18f), py(0.82f)),
-        size = Size(cellSize * 0.64f, cellSize * 0.11f)
-    )
-
     when (absCode) {
         1 -> {
             val body = Path().apply {
                 moveTo(px(0.24f), py(0.85f))
                 lineTo(px(0.76f), py(0.85f))
-                quadraticBezierTo(px(0.74f), py(0.75f), px(0.62f), py(0.71f))
-                quadraticBezierTo(px(0.57f), py(0.56f), px(0.58f), py(0.46f))
+                cubicTo(px(0.74f), py(0.75f), px(0.65f), py(0.73f), px(0.62f), py(0.71f))
+                cubicTo(px(0.58f), py(0.58f), px(0.57f), py(0.52f), px(0.58f), py(0.46f))
                 lineTo(px(0.42f), py(0.46f))
-                quadraticBezierTo(px(0.43f), py(0.56f), px(0.38f), py(0.71f))
-                quadraticBezierTo(px(0.26f), py(0.75f), px(0.24f), py(0.85f))
+                cubicTo(px(0.43f), py(0.52f), px(0.42f), py(0.58f), px(0.38f), py(0.71f))
+                cubicTo(px(0.35f), py(0.73f), px(0.26f), py(0.75f), px(0.24f), py(0.85f))
                 close()
             }
             drawPath(body, brush = fillBrush)
             drawPath(body, color = outlineColor, style = Stroke(width = strokeW, join = StrokeJoin.Round))
             drawCircle(brush = fillBrush, radius = cellSize * 0.145f, center = Offset(px(0.5f), py(0.33f)))
-            drawCircle(
-                color = outlineColor,
-                radius = cellSize * 0.145f,
-                center = Offset(px(0.5f), py(0.33f)),
-                style = Stroke(width = strokeW)
-            )
+            drawCircle(color = outlineColor, radius = cellSize * 0.145f, center = Offset(px(0.5f), py(0.33f)), style = Stroke(width = strokeW))
         }
 
         2 -> {
@@ -427,14 +1151,14 @@ fun DrawScope.drawStauntonPiece(piece: Int, left: Float, top: Float, cellSize: F
                 moveTo(px(0.22f), py(0.86f))
                 lineTo(px(0.78f), py(0.86f))
                 lineTo(px(0.74f), py(0.75f))
-                quadraticBezierTo(px(0.77f), py(0.50f), px(0.66f), py(0.30f))
-                quadraticBezierTo(px(0.58f), py(0.20f), px(0.47f), py(0.22f))
+                cubicTo(px(0.76f), py(0.55f), px(0.73f), py(0.40f), px(0.66f), py(0.30f))
+                cubicTo(px(0.60f), py(0.22f), px(0.53f), py(0.21f), px(0.47f), py(0.22f))
                 lineTo(px(0.40f), py(0.15f))
                 lineTo(px(0.38f), py(0.26f))
-                quadraticBezierTo(px(0.24f), py(0.35f), px(0.21f), py(0.46f))
-                quadraticBezierTo(px(0.20f), py(0.53f), px(0.28f), py(0.53f))
-                quadraticBezierTo(px(0.38f), py(0.52f), px(0.44f), py(0.46f))
-                quadraticBezierTo(px(0.33f), py(0.60f), px(0.26f), py(0.75f))
+                cubicTo(px(0.28f), py(0.32f), px(0.23f), py(0.40f), px(0.21f), py(0.46f))
+                cubicTo(px(0.20f), py(0.52f), px(0.23f), py(0.54f), px(0.28f), py(0.53f))
+                cubicTo(px(0.35f), py(0.52f), px(0.40f), py(0.49f), px(0.44f), py(0.46f))
+                cubicTo(px(0.36f), py(0.57f), px(0.30f), py(0.66f), px(0.26f), py(0.75f))
                 close()
             }
             drawPath(knight, brush = fillBrush)
@@ -446,29 +1170,18 @@ fun DrawScope.drawStauntonPiece(piece: Int, left: Float, top: Float, cellSize: F
             val bishop = Path().apply {
                 moveTo(px(0.22f), py(0.86f))
                 lineTo(px(0.78f), py(0.86f))
-                quadraticBezierTo(px(0.72f), py(0.75f), px(0.62f), py(0.72f))
-                quadraticBezierTo(px(0.69f), py(0.50f), px(0.58f), py(0.32f))
-                quadraticBezierTo(px(0.50f), py(0.22f), px(0.42f), py(0.32f))
-                quadraticBezierTo(px(0.31f), py(0.50f), px(0.38f), py(0.72f))
-                quadraticBezierTo(px(0.28f), py(0.75f), px(0.22f), py(0.86f))
+                cubicTo(px(0.74f), py(0.77f), px(0.67f), py(0.74f), px(0.62f), py(0.72f))
+                cubicTo(px(0.68f), py(0.54f), px(0.65f), py(0.42f), px(0.58f), py(0.32f))
+                cubicTo(px(0.53f), py(0.24f), px(0.47f), py(0.24f), px(0.42f), py(0.32f))
+                cubicTo(px(0.35f), py(0.42f), px(0.32f), py(0.54f), px(0.38f), py(0.72f))
+                cubicTo(px(0.33f), py(0.74f), px(0.26f), py(0.77f), px(0.22f), py(0.86f))
                 close()
             }
             drawPath(bishop, brush = fillBrush)
             drawPath(bishop, color = outlineColor, style = Stroke(width = strokeW, join = StrokeJoin.Round))
             drawCircle(brush = fillBrush, radius = cellSize * 0.055f, center = Offset(px(0.5f), py(0.19f)))
-            drawCircle(
-                color = outlineColor,
-                radius = cellSize * 0.055f,
-                center = Offset(px(0.5f), py(0.19f)),
-                style = Stroke(width = strokeW)
-            )
-            drawLine(
-                color = innerAccent,
-                start = Offset(px(0.43f), py(0.48f)),
-                end = Offset(px(0.57f), py(0.38f)),
-                strokeWidth = strokeW,
-                cap = StrokeCap.Round
-            )
+            drawCircle(color = outlineColor, radius = cellSize * 0.055f, center = Offset(px(0.5f), py(0.19f)), style = Stroke(width = strokeW))
+            drawLine(color = innerAccent, start = Offset(px(0.43f), py(0.48f)), end = Offset(px(0.57f), py(0.38f)), strokeWidth = strokeW, cap = StrokeCap.Round)
         }
 
         4 -> {
@@ -516,13 +1229,7 @@ fun DrawScope.drawStauntonPiece(piece: Int, left: Float, top: Float, cellSize: F
             }
             drawPath(queen, brush = fillBrush)
             drawPath(queen, color = outlineColor, style = Stroke(width = strokeW, join = StrokeJoin.Round))
-
-            val tips = arrayOf(
-                Offset(px(0.17f), py(0.28f)),
-                Offset(px(0.39f), py(0.22f)),
-                Offset(px(0.61f), py(0.22f)),
-                Offset(px(0.83f), py(0.28f))
-            )
+            val tips = arrayOf(Offset(px(0.17f), py(0.28f)), Offset(px(0.39f), py(0.22f)), Offset(px(0.61f), py(0.22f)), Offset(px(0.83f), py(0.28f)))
             for (pt in tips) {
                 drawCircle(brush = fillBrush, radius = cellSize * 0.042f, center = pt)
                 drawCircle(color = outlineColor, radius = cellSize * 0.042f, center = pt, style = Stroke(width = strokeW * 0.85f))
@@ -530,39 +1237,21 @@ fun DrawScope.drawStauntonPiece(piece: Int, left: Float, top: Float, cellSize: F
         }
 
         6 -> {
-            drawLine(
-                color = outlineColor,
-                start = Offset(px(0.50f), py(0.11f)),
-                end = Offset(px(0.50f), py(0.27f)),
-                strokeWidth = strokeW * 1.35f,
-                cap = StrokeCap.Round
-            )
-            drawLine(
-                color = outlineColor,
-                start = Offset(px(0.42f), py(0.17f)),
-                end = Offset(px(0.58f), py(0.17f)),
-                strokeWidth = strokeW * 1.35f,
-                cap = StrokeCap.Round
-            )
-
+            drawLine(color = outlineColor, start = Offset(px(0.50f), py(0.11f)), end = Offset(px(0.50f), py(0.27f)), strokeWidth = strokeW * 1.35f, cap = StrokeCap.Round)
+            drawLine(color = outlineColor, start = Offset(px(0.42f), py(0.17f)), end = Offset(px(0.58f), py(0.17f)), strokeWidth = strokeW * 1.35f, cap = StrokeCap.Round)
             val king = Path().apply {
                 moveTo(px(0.21f), py(0.86f))
                 lineTo(px(0.79f), py(0.86f))
                 lineTo(px(0.74f), py(0.72f))
-                quadraticBezierTo(px(0.86f), py(0.46f), px(0.71f), py(0.33f))
-                quadraticBezierTo(px(0.59f), py(0.26f), px(0.50f), py(0.37f))
-                quadraticBezierTo(px(0.41f), py(0.26f), px(0.29f), py(0.33f))
-                quadraticBezierTo(px(0.14f), py(0.46f), px(0.26f), py(0.72f))
+                cubicTo(px(0.84f), py(0.52f), px(0.80f), py(0.39f), px(0.71f), py(0.33f))
+                cubicTo(px(0.62f), py(0.28f), px(0.55f), py(0.31f), px(0.50f), py(0.37f))
+                cubicTo(px(0.45f), py(0.31f), px(0.38f), py(0.28f), px(0.29f), py(0.33f))
+                cubicTo(px(0.20f), py(0.39f), px(0.16f), py(0.52f), px(0.26f), py(0.72f))
                 close()
             }
             drawPath(king, brush = fillBrush)
             drawPath(king, color = outlineColor, style = Stroke(width = strokeW, join = StrokeJoin.Round))
-            drawRoundRect(
-                color = innerAccent,
-                topLeft = Offset(px(0.28f), py(0.74f)),
-                size = Size(cellSize * 0.44f, cellSize * 0.05f),
-                cornerRadius = CornerRadius(cellSize * 0.02f)
-            )
+            drawRoundRect(color = innerAccent, topLeft = Offset(px(0.28f), py(0.74f)), size = Size(cellSize * 0.44f, cellSize * 0.05f), cornerRadius = CornerRadius(cellSize * 0.02f))
         }
     }
 }

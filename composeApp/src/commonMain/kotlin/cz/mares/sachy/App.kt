@@ -13,16 +13,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -35,38 +33,40 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.random.Random
 
-private val LightColorScheme = lightColorScheme(
-    primary = Color(0xFF0F766E),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFCCFBF1),
-    onPrimaryContainer = Color(0xFF042F2E),
-    secondary = Color(0xFF334155),
+private val RoyalLightColorScheme = lightColorScheme(
+    primary = Color(0xFF92400E),
+    onPrimary = Color(0xFFFFFBEB),
+    primaryContainer = Color(0xFFFEF3C7),
+    onPrimaryContainer = Color(0xFF451A03),
+    secondary = Color(0xFF57412D),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFE2E8F0),
-    onSecondaryContainer = Color(0xFF0F172A),
-    background = Color(0xFFF1F5F9),
-    onBackground = Color(0xFF0F172A),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF0F172A),
-    surfaceVariant = Color(0xFFE2E8F0),
-    onSurfaceVariant = Color(0xFF334155)
+    secondaryContainer = Color(0xFFF3E8D6),
+    onSecondaryContainer = Color(0xFF291B0E),
+    background = Color(0xFFF7F1E5),
+    onBackground = Color(0xFF1F160F),
+    surface = Color(0xFFFFFBF4),
+    onSurface = Color(0xFF1F160F),
+    surfaceVariant = Color(0xFFEDE2CE),
+    onSurfaceVariant = Color(0xFF574433),
+    outlineVariant = Color(0xFFD6C4A8)
 )
 
-private val DarkColorScheme = darkColorScheme(
-    primary = Color(0xFF10B981),
-    onPrimary = Color(0xFF022C22),
-    primaryContainer = Color(0xFF064E3B),
-    onPrimaryContainer = Color(0xFFD1FAE5),
-    secondary = Color(0xFF94A3B8),
-    onSecondary = Color(0xFF0F172A),
-    secondaryContainer = Color(0xFF1E293B),
-    onSecondaryContainer = Color(0xFFE2E8F0),
-    background = Color(0xFF090E1A),
-    onBackground = Color(0xFFF8FAFC),
-    surface = Color(0xFF111827),
-    onSurface = Color(0xFFF8FAFC),
-    surfaceVariant = Color(0xFF1E293B),
-    onSurfaceVariant = Color(0xFFCBD5E1)
+private val RoyalDarkColorScheme = darkColorScheme(
+    primary = Color(0xFFF59E0B),
+    onPrimary = Color(0xFF231200),
+    primaryContainer = Color(0xFF3D2607),
+    onPrimaryContainer = Color(0xFFFDE68A),
+    secondary = Color(0xFFD4AF37),
+    onSecondary = Color(0xFF1C1404),
+    secondaryContainer = Color(0xFF1A2234),
+    onSecondaryContainer = Color(0xFFF8FAFC),
+    background = Color(0xFF080B12),
+    onBackground = Color(0xFFF8F4EC),
+    surface = Color(0xFF111726),
+    onSurface = Color(0xFFF8F4EC),
+    surfaceVariant = Color(0xFF1B2438),
+    onSurfaceVariant = Color(0xFFCBD5E1),
+    outlineVariant = Color(0xFF334155)
 )
 
 private val storageJson = Json {
@@ -77,13 +77,22 @@ private val storageJson = Json {
 @Composable
 fun App() {
     val isDark = isSystemInDarkTheme()
-    MaterialTheme(colorScheme = if (isDark) DarkColorScheme else LightColorScheme) {
-        Surface(
+    MaterialTheme(colorScheme = if (isDark) RoyalDarkColorScheme else RoyalLightColorScheme) {
+        val bgBrush = if (isDark) {
+            Brush.verticalGradient(
+                listOf(Color(0xFF0D1322), Color(0xFF070A11), Color(0xFF0B0F1A))
+            )
+        } else {
+            Brush.verticalGradient(
+                listOf(Color(0xFFFAF5EA), Color(0xFFF2E8D5), Color(0xFFF7F1E5))
+            )
+        }
+
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-                .windowInsetsPadding(WindowInsets.safeDrawing),
-            color = MaterialTheme.colorScheme.background
+                .background(bgBrush)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
         ) {
             ChessAutomatonScreen(isDarkTheme = isDark)
         }
@@ -95,15 +104,18 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
     val kvStore = rememberKeyValueStore()
     val credentialBridge = rememberCredentialBridge()
     val soundPlayer = rememberChessSoundPlayer()
-    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val automaton = remember { HybridChessAutomaton() }
 
     var soundEnabled by remember { mutableStateOf(kvStore.getString("sound_on", "1") == "1") }
     var showEvalBar by remember { mutableStateOf(kvStore.getString("eval_bar", "1") == "1") }
     var boardPalette by remember {
-        val raw = kvStore.getString("palette", BoardPalette.SMARAGD.name)
-        mutableStateOf(BoardPalette.entries.firstOrNull { it.name == raw } ?: BoardPalette.SMARAGD)
+        val raw = kvStore.getString("palette_v2", BoardPalette.KRALOVSKY_MAHAGON.name)
+        mutableStateOf(BoardPalette.entries.firstOrNull { it.name == raw } ?: BoardPalette.KRALOVSKY_MAHAGON)
+    }
+    var pieceStyle by remember {
+        val raw = kvStore.getString("piece_style_v1", PieceVisualStyle.ROYAL_3D.name)
+        mutableStateOf(PieceVisualStyle.entries.firstOrNull { it.name == raw } ?: PieceVisualStyle.ROYAL_3D)
     }
 
     var playerProfile by remember {
@@ -136,7 +148,7 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
     var evalWhiteCp by remember { mutableStateOf(15) }
     var mateWhite by remember { mutableStateOf<Int?>(null) }
     var openingName by remember { mutableStateOf<String?>(null) }
-    var engineSourceLabel by remember { mutableStateOf("Hybridní automat připraven") }
+    var engineSourceLabel by remember { mutableStateOf("Královský automat připraven") }
     var principalVariationCz by remember { mutableStateOf("") }
     var eloSettledForGame by remember { mutableStateOf(false) }
     var lastEloChangeBanner by remember { mutableStateOf<String?>(null) }
@@ -148,8 +160,8 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
     var isHintCalculating by remember { mutableStateOf(false) }
 
     var showNewGameDialog by remember { mutableStateOf(false) }
-    var showFenPgnDialog by remember { mutableStateOf(false) }
     var showAccountDialog by remember { mutableStateOf(false) }
+    var showResignConfirmDialog by remember { mutableStateOf(false) }
     var statusToast by remember { mutableStateOf<String?>(null) }
 
     fun playSfx(effect: ChessSoundEffect) {
@@ -357,18 +369,16 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
         newMode: PlayMode = playMode,
         chosenSide: PieceColor = playerSide,
         newDifficulty: BotDifficulty = difficulty,
-        newTimePreset: TimeControlPreset = timePreset,
-        customFen: String = ChessGameState.INITIAL_FEN
+        newTimePreset: TimeControlPreset = timePreset
     ) {
-        val parsed = ChessRules.parseFen(customFen) ?: ChessRules.initialState()
-        val resolvedFen = ChessRules.toFen(parsed)
-        val initialStatus = ChessRules.evaluateGameStatus(parsed, listOf(parsed.zobristHash))
+        val parsed = ChessRules.initialState()
+        val resolvedFen = ChessGameState.INITIAL_FEN
 
         initialFen = resolvedFen
         statesHistory = listOf(parsed)
         moves = emptyList()
         viewingPly = 0
-        status = initialStatus
+        status = GameStatus.ONGOING
         playMode = newMode
         playerSide = chosenSide
         manualFlip = false
@@ -378,7 +388,7 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
         blackTimeMs = newTimePreset.initialMs
         evalWhiteCp = 15
         mateWhite = null
-        openingName = OpeningBook.detectOpeningName(parsed)
+        openingName = null
         engineSourceLabel = if (newMode == PlayMode.VS_AUTOMAT) {
             "${newDifficulty.titleCz} (~${newDifficulty.approxElo} ELO)"
         } else {
@@ -399,7 +409,7 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
             snapInitialFen = resolvedFen,
             snapStates = listOf(parsed),
             snapMoves = emptyList(),
-            snapStatus = initialStatus,
+            snapStatus = GameStatus.ONGOING,
             snapMode = newMode,
             snapSide = chosenSide,
             snapDiff = newDifficulty,
@@ -408,12 +418,13 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
             snapBlackMs = newTimePreset.initialMs,
             snapEval = 15,
             snapMate = null,
-            snapOpening = OpeningBook.detectOpeningName(parsed),
+            snapOpening = null,
             snapSource = engineSourceLabel,
             snapSettled = false
         )
     }
 
+    // Sachove hodiny
     LaunchedEffect(status, timePreset, liveState.sideToMove, moves.size) {
         if (!timePreset.hasClock || status.isFinished || moves.isEmpty()) return@LaunchedEffect
         var lastTick = currentTimeMillis()
@@ -445,6 +456,7 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
         }
     }
 
+    // Tah automatu
     val isAutomatonTurn = !status.isFinished &&
         playMode == PlayMode.VS_AUTOMAT &&
         liveState.sideToMove != playerSide &&
@@ -491,6 +503,7 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
         }
     }
 
+    // Zapis ELO po skonceni partie
     LaunchedEffect(status, eloSettledForGame) {
         val prof = playerProfile
         if (status.isFinished &&
@@ -555,29 +568,6 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
         }
     }
 
-    fun handleUndoMove() {
-        if (moves.isEmpty() || isBotThinking) return
-        val pliesToPop = when {
-            playMode == PlayMode.VS_AUTOMAT &&
-                moves.size >= 2 &&
-                statesHistory.last().sideToMove == playerSide -> 2
-            else -> 1
-        }
-        val targetSize = (moves.size - pliesToPop).coerceAtLeast(0)
-        statesHistory = statesHistory.take(targetSize + 1)
-        moves = moves.take(targetSize)
-        viewingPly = targetSize
-        status = ChessRules.evaluateGameStatus(statesHistory.last(), statesHistory.map { it.zobristHash })
-        selectedSquare = -1
-        hintMove = null
-        pendingPromotionMoves = emptyList()
-        persistCurrentSnapshot(
-            snapStates = statesHistory,
-            snapMoves = moves,
-            snapStatus = status
-        )
-    }
-
     fun requestCoachHint() {
         if (status.isFinished || isBotThinking || isHintCalculating) return
         if (viewingPly < moves.size) {
@@ -600,14 +590,14 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
                 engineSourceLabel = decision.sourceLabel
                 principalVariationCz = decision.principalVariationCz
                 selectedSquare = decision.bestMove.from
-                statusToast = "Doporučený tah: ${decision.principalVariationCz.substringBefore(' ').ifBlank { decision.bestMove.toUci() }}"
+                statusToast = "Královský rádce: ${decision.principalVariationCz.substringBefore(' ').ifBlank { decision.bestMove.toUci() }}"
             } finally {
                 isHintCalculating = false
             }
         }
     }
 
-    fun handleResignGame() {
+    fun confirmAndResignGame() {
         if (status.isFinished || moves.isEmpty()) return
         val currentTurnSide = statesHistory.last().sideToMove
         val resignedWinner = if (playMode == PlayMode.VS_AUTOMAT) {
@@ -644,64 +634,128 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
         val isWideLayout = maxWidth > 680.dp || maxWidth > maxHeight * 1.12f
 
         Column(modifier = Modifier.fillMaxSize()) {
+            // Kralovska horni lista se zlatou linkou
             Surface(
-                tonalElevation = 2.dp,
+                tonalElevation = 4.dp,
                 color = MaterialTheme.colorScheme.surface,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Šachový automat",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = openingName ?: engineSourceLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer)
+                                    .border(1.dp, MaterialTheme.colorScheme.primary, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                SinglePieceIcon(
+                                    pieceType = PieceType.KING,
+                                    pieceColor = PieceColor.WHITE,
+                                    pieceStyle = PieceVisualStyle.ROYAL_3D,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(9.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Šachový automat",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = openingName ?: engineSourceLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            // Rychly prepinac 3D / 2D figur primo na liste
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier
+                                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        val nextStyle = if (pieceStyle == PieceVisualStyle.ROYAL_3D) {
+                                            PieceVisualStyle.CLASSIC_2D
+                                        } else {
+                                            PieceVisualStyle.ROYAL_3D
+                                        }
+                                        pieceStyle = nextStyle
+                                        kvStore.putString("piece_style_v1", nextStyle.name)
+                                        statusToast = "Styl figur: ${nextStyle.labelCz}"
+                                    }
+                            ) {
+                                Text(
+                                    text = pieceStyle.shortBadge,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                )
+                            }
+
+                            IconButton(onClick = { showNewGameDialog = true }) {
+                                Icon(Icons.Default.Tune, contentDescription = "Nová partie a nastavení stolu")
+                            }
+                            IconButton(onClick = { showAccountDialog = true }) {
+                                Icon(
+                                    imageVector = if (playerProfile != null) Icons.Default.EmojiEvents else Icons.Default.Person,
+                                    contentDescription = "Online ELO žebříček",
+                                    tint = if (playerProfile != null) MaterialTheme.colorScheme.primary else LocalContentColor.current
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    soundEnabled = !soundEnabled
+                                    kvStore.putString("sound_on", if (soundEnabled) "1" else "0")
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = if (soundEnabled) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
+                                    contentDescription = "Zvuk"
+                                )
+                            }
+                        }
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        IconButton(onClick = { showNewGameDialog = true }) {
-                            Icon(Icons.Default.AddCircleOutline, contentDescription = "Nová hra")
-                        }
-                        IconButton(onClick = { showFenPgnDialog = true }) {
-                            Icon(Icons.Default.DataObject, contentDescription = "FEN a PGN")
-                        }
-                        IconButton(onClick = { showAccountDialog = true }) {
-                            Icon(
-                                imageVector = if (playerProfile != null) Icons.Default.Leaderboard else Icons.Default.Person,
-                                contentDescription = "Účet a ELO žebříček",
-                                tint = if (playerProfile != null) MaterialTheme.colorScheme.primary else LocalContentColor.current
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.5.dp)
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        Color.Transparent,
+                                        Color(0xFFF59E0B),
+                                        Color(0xFFFDE68A),
+                                        Color(0xFFF59E0B),
+                                        Color.Transparent
+                                    )
+                                )
                             )
-                        }
-                        IconButton(
-                            onClick = {
-                                soundEnabled = !soundEnabled
-                                kvStore.putString("sound_on", if (soundEnabled) "1" else "0")
-                            }
-                        ) {
-                            Icon(
-                                imageVector = if (soundEnabled) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
-                                contentDescription = "Zvuk"
-                            )
-                        }
-                    }
+                    )
                 }
             }
 
@@ -710,12 +764,14 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
                     color = MaterialTheme.colorScheme.primaryContainer,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f), RoundedCornerShape(10.dp)),
                     shape = RoundedCornerShape(10.dp)
                 ) {
                     Text(
                         text = statusToast ?: "",
                         style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     )
@@ -733,7 +789,7 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
                 ) {
                     BoxWithConstraints(
                         modifier = Modifier
-                            .weight(1.12f)
+                            .weight(1.14f)
                             .fillMaxHeight(),
                         contentAlignment = Alignment.Center
                     ) {
@@ -759,6 +815,7 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
                                 state = displayedState,
                                 flipped = boardFlipped,
                                 palette = boardPalette,
+                                pieceStyle = pieceStyle,
                                 isDarkTheme = isDarkTheme,
                                 selectedSquare = selectedSquare,
                                 legalTargetsForSelected = legalTargetsForSelected,
@@ -779,6 +836,7 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
                         PlayerBannerCard(
                             title = sideLabel(topSide),
                             color = topSide,
+                            pieceStyle = pieceStyle,
                             isTurn = !status.isFinished && displayedState.sideToMove == topSide,
                             isThinking = isBotThinking && liveState.sideToMove == topSide,
                             hasClock = timePreset.hasClock,
@@ -805,6 +863,7 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
                         PlayerBannerCard(
                             title = sideLabel(bottomSide),
                             color = bottomSide,
+                            pieceStyle = pieceStyle,
                             isTurn = !status.isFinished && displayedState.sideToMove == bottomSide,
                             isThinking = isBotThinking && liveState.sideToMove == bottomSide,
                             hasClock = timePreset.hasClock,
@@ -815,15 +874,14 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
 
                         Spacer(modifier = Modifier.height(6.dp))
 
-                        ActionToolbarRow(
-                            canUndo = moves.isNotEmpty() && !isBotThinking,
+                        RoyalActionToolbarRow(
                             canHint = !status.isFinished && !isBotThinking && !isHintCalculating,
                             isHintLoading = isHintCalculating,
                             canResign = !status.isFinished && moves.isNotEmpty(),
-                            onUndo = ::handleUndoMove,
+                            onNewGame = { showNewGameDialog = true },
                             onHint = ::requestCoachHint,
                             onFlip = { manualFlip = !manualFlip },
-                            onResign = ::handleResignGame
+                            onResign = { showResignConfirmDialog = true }
                         )
                     }
                 }
@@ -838,6 +896,7 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
                     PlayerBannerCard(
                         title = sideLabel(topSide),
                         color = topSide,
+                        pieceStyle = pieceStyle,
                         isTurn = !status.isFinished && displayedState.sideToMove == topSide,
                         isThinking = isBotThinking && liveState.sideToMove == topSide,
                         hasClock = timePreset.hasClock,
@@ -875,6 +934,7 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
                                 state = displayedState,
                                 flipped = boardFlipped,
                                 palette = boardPalette,
+                                pieceStyle = pieceStyle,
                                 isDarkTheme = isDarkTheme,
                                 selectedSquare = selectedSquare,
                                 legalTargetsForSelected = legalTargetsForSelected,
@@ -889,6 +949,7 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
                     PlayerBannerCard(
                         title = sideLabel(bottomSide),
                         color = bottomSide,
+                        pieceStyle = pieceStyle,
                         isTurn = !status.isFinished && displayedState.sideToMove == bottomSide,
                         isThinking = isBotThinking && liveState.sideToMove == bottomSide,
                         hasClock = timePreset.hasClock,
@@ -907,15 +968,14 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
                         onNewGameClick = { showNewGameDialog = true }
                     )
 
-                    ActionToolbarRow(
-                        canUndo = moves.isNotEmpty() && !isBotThinking,
+                    RoyalActionToolbarRow(
                         canHint = !status.isFinished && !isBotThinking && !isHintCalculating,
                         isHintLoading = isHintCalculating,
                         canResign = !status.isFinished && moves.isNotEmpty(),
-                        onUndo = ::handleUndoMove,
+                        onNewGame = { showNewGameDialog = true },
                         onHint = ::requestCoachHint,
                         onFlip = { manualFlip = !manualFlip },
-                        onResign = ::handleResignGame
+                        onResign = { showResignConfirmDialog = true }
                     )
                 }
             }
@@ -931,6 +991,37 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
         }
     }
 
+    // Potvrzeni vzdani partie (ochrana proti nechtenemu preklepu)
+    if (showResignConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showResignConfirmDialog = false },
+            title = { Text("Vzdát rozehranou partii?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "V královském šachu se tahy nevracejí. Opravdu chceš tuto partii vzdát a připsat výhru soupeři?",
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showResignConfirmDialog = false
+                        confirmAndResignGame()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Vzdát partii")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResignConfirmDialog = false }) {
+                    Text("Hrát dál")
+                }
+            }
+        )
+    }
+
+    // Dialog pro promeny pesce
     if (pendingPromotionMoves.isNotEmpty()) {
         val promoColor = statesHistory.last().sideToMove
         AlertDialog(
@@ -949,7 +1040,8 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
                                 shape = RoundedCornerShape(16.dp),
                                 tonalElevation = 4.dp,
                                 modifier = Modifier
-                                    .size(64.dp)
+                                    .size(66.dp)
+                                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
                                     .clickable { applyCommittedMove(candidate) }
                             ) {
                                 Column(
@@ -959,7 +1051,8 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
                                     SinglePieceIcon(
                                         pieceType = pType,
                                         pieceColor = promoColor,
-                                        modifier = Modifier.size(40.dp)
+                                        pieceStyle = pieceStyle,
+                                        modifier = Modifier.size(42.dp)
                                     )
                                     Text(pType.nameCz, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                                 }
@@ -976,6 +1069,7 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
         )
     }
 
+    // Dialog Nova partie & kralovske nastaveni stolu
     if (showNewGameDialog) {
         NewGameSettingsDialog(
             initialMode = playMode,
@@ -983,10 +1077,15 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
             initialDifficulty = difficulty,
             initialTimePreset = timePreset,
             currentPalette = boardPalette,
+            currentPieceStyle = pieceStyle,
             showEvalBar = showEvalBar,
             onPaletteChange = {
                 boardPalette = it
-                kvStore.putString("palette", it.name)
+                kvStore.putString("palette_v2", it.name)
+            },
+            onPieceStyleChange = {
+                pieceStyle = it
+                kvStore.putString("piece_style_v1", it.name)
             },
             onEvalBarToggle = {
                 showEvalBar = it
@@ -1005,104 +1104,7 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
         )
     }
 
-    if (showFenPgnDialog) {
-        val currentFenText = ChessRules.toFen(displayedState)
-        val pgnText = ChessRules.exportPgn(
-            moves = moves,
-            whiteName = sideLabel(PieceColor.WHITE),
-            blackName = sideLabel(PieceColor.BLACK),
-            status = status,
-            openingName = openingName,
-            initialFen = initialFen
-        )
-        var customFenInput by remember(currentFenText) { mutableStateOf(currentFenText) }
-        var fenError by remember { mutableStateOf<String?>(null) }
-
-        AlertDialog(
-            onDismissRequest = { showFenPgnDialog = false },
-            title = { Text("FEN pozice & PGN zápis", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedTextField(
-                        value = customFenInput,
-                        onValueChange = {
-                            customFenInput = it
-                            fenError = null
-                        },
-                        label = { Text("FEN notace pozice") },
-                        singleLine = false,
-                        maxLines = 3,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (fenError != null) {
-                        Text(fenError ?: "", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = {
-                                clipboard.setText(AnnotatedString(currentFenText))
-                                statusToast = "FEN pozice zkopírována do schránky"
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Kopírovat FEN")
-                        }
-                        Button(
-                            onClick = {
-                                val parsed = ChessRules.parseFen(customFenInput)
-                                if (parsed == null) {
-                                    fenError = "Neplatný nebo nelegální FEN zápis (zkontroluj oba krále a šachy)."
-                                } else {
-                                    showFenPgnDialog = false
-                                    startNewGame(customFen = customFenInput)
-                                    statusToast = "Vlastní pozice načtena"
-                                }
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Hrát z FEN")
-                        }
-                    }
-
-                    HorizontalDivider()
-
-                    Text("PGN záznam partie:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = pgnText,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
-                            modifier = Modifier.padding(10.dp)
-                        )
-                    }
-                    FilledTonalButton(
-                        onClick = {
-                            clipboard.setText(AnnotatedString(pgnText))
-                            statusToast = "PGN záznam zkopírován do schránky"
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Kopírovat PGN partie")
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showFenPgnDialog = false }) {
-                    Text("Zavřít")
-                }
-            }
-        )
-    }
-
+    // Dialog Online ELO ucet a zebricek
     if (showAccountDialog) {
         OnlineAccountAndLeaderboardDialog(
             currentProfile = playerProfile,
@@ -1145,6 +1147,7 @@ private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
 private fun PlayerBannerCard(
     title: String,
     color: PieceColor,
+    pieceStyle: PieceVisualStyle,
     isTurn: Boolean,
     isThinking: Boolean,
     hasClock: Boolean,
@@ -1152,16 +1155,23 @@ private fun PlayerBannerCard(
     capturedPieces: List<PieceType>,
     materialAdvantage: Int
 ) {
+    val activeBorderBrush = Brush.horizontalGradient(
+        listOf(Color(0xFFFDE68A), Color(0xFFF59E0B), Color(0xFFD97706), Color(0xFFFDE68A))
+    )
+    val idleBorderBrush = Brush.horizontalGradient(
+        listOf(MaterialTheme.colorScheme.outlineVariant, MaterialTheme.colorScheme.outlineVariant)
+    )
+
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        tonalElevation = if (isTurn) 4.dp else 1.dp,
+        shape = RoundedCornerShape(15.dp),
+        tonalElevation = if (isTurn) 5.dp else 1.dp,
         color = if (isTurn) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
         modifier = Modifier
             .fillMaxWidth()
             .border(
-                width = if (isTurn) 1.5.dp else 1.dp,
-                color = if (isTurn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                shape = RoundedCornerShape(14.dp)
+                width = if (isTurn) 1.8.dp else 1.dp,
+                brush = if (isTurn) activeBorderBrush else idleBorderBrush,
+                shape = RoundedCornerShape(15.dp)
             )
     ) {
         Row(
@@ -1177,15 +1187,17 @@ private fun PlayerBannerCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
+                        .size(32.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     SinglePieceIcon(
                         pieceType = PieceType.KNIGHT,
                         pieceColor = color,
-                        modifier = Modifier.size(22.dp)
+                        pieceStyle = pieceStyle,
+                        modifier = Modifier.size(25.dp)
                     )
                 }
                 Spacer(modifier = Modifier.width(8.dp))
@@ -1202,6 +1214,7 @@ private fun PlayerBannerCard(
                             Spacer(Modifier.width(6.dp))
                             CircularProgressIndicator(
                                 strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(13.dp)
                             )
                         }
@@ -1216,17 +1229,24 @@ private fun PlayerBannerCard(
                             SinglePieceIcon(
                                 pieceType = cap,
                                 pieceColor = enemyColor,
-                                modifier = Modifier.size(13.dp)
+                                pieceStyle = pieceStyle,
+                                modifier = Modifier.size(14.dp)
                             )
                         }
                         if (materialAdvantage > 0) {
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = "+$materialAdvantage",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
+                            Spacer(Modifier.width(5.dp))
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer
+                            ) {
+                                Text(
+                                    text = "+$materialAdvantage",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -1278,7 +1298,9 @@ private fun CompactMoveStripAndStatus(
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp))
             ) {
                 Row(
                     modifier = Modifier
@@ -1310,7 +1332,9 @@ private fun CompactMoveStripAndStatus(
         Surface(
             shape = RoundedCornerShape(12.dp),
             color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
         ) {
             Row(
                 modifier = Modifier
@@ -1321,9 +1345,9 @@ private fun CompactMoveStripAndStatus(
                 IconButton(
                     onClick = { onSelectPly((viewingPly - 1).coerceAtLeast(0)) },
                     enabled = viewingPly > 0,
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier.size(32.dp)
                 ) {
-                    Icon(Icons.Default.ChevronLeft, contentDescription = "Předchozí tah")
+                    Icon(Icons.Default.ChevronLeft, contentDescription = "Náhled předchozího tahu")
                 }
 
                 val scrollState = rememberScrollState()
@@ -1340,7 +1364,7 @@ private fun CompactMoveStripAndStatus(
                 ) {
                     if (moves.isEmpty()) {
                         Text(
-                            text = if (principalVariationCz.isNotBlank()) "Analýza: $principalVariationCz" else "Klepni na figuru pro zahájení partie",
+                            text = if (principalVariationCz.isNotBlank()) "Rádce: $principalVariationCz" else "Dotkni se figury a zahaj královskou partii",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 6.dp)
@@ -1370,9 +1394,9 @@ private fun CompactMoveStripAndStatus(
                 IconButton(
                     onClick = { onSelectPly((viewingPly + 1).coerceAtMost(moves.size)) },
                     enabled = viewingPly < moves.size,
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier.size(32.dp)
                 ) {
-                    Icon(Icons.Default.ChevronRight, contentDescription = "Další tah")
+                    Icon(Icons.Default.ChevronRight, contentDescription = "Náhled dalšího tahu")
                 }
             }
         }
@@ -1394,7 +1418,7 @@ private fun GameStatusAndMovesPanel(
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
+        tonalElevation = 2.dp,
         modifier = modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
     ) {
         Column(
@@ -1424,7 +1448,7 @@ private fun GameStatusAndMovesPanel(
                 }
                 if (status.isFinished) {
                     Button(onClick = onNewGameClick) {
-                        Text("Nová hra")
+                        Text("Nová partie")
                     }
                 }
             }
@@ -1494,16 +1518,16 @@ private fun GameStatusAndMovesPanel(
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
                 IconButton(onClick = { onSelectPly(0) }, enabled = viewingPly > 0) {
-                    Icon(Icons.Default.FirstPage, contentDescription = "Na začátek")
+                    Icon(Icons.Default.FirstPage, contentDescription = "Zápis od začátku")
                 }
                 IconButton(onClick = { onSelectPly((viewingPly - 1).coerceAtLeast(0)) }, enabled = viewingPly > 0) {
-                    Icon(Icons.Default.ChevronLeft, contentDescription = "Tah zpět")
+                    Icon(Icons.Default.ChevronLeft, contentDescription = "Předchozí zápis")
                 }
                 IconButton(onClick = { onSelectPly((viewingPly + 1).coerceAtMost(moves.size)) }, enabled = viewingPly < moves.size) {
-                    Icon(Icons.Default.ChevronRight, contentDescription = "Tah vpřed")
+                    Icon(Icons.Default.ChevronRight, contentDescription = "Další zápis")
                 }
                 IconButton(onClick = { onSelectPly(moves.size) }, enabled = viewingPly < moves.size) {
-                    Icon(Icons.Default.LastPage, contentDescription = "Aktuální pozice")
+                    Icon(Icons.Default.LastPage, contentDescription = "Živá pozice")
                 }
             }
         }
@@ -1511,12 +1535,11 @@ private fun GameStatusAndMovesPanel(
 }
 
 @Composable
-private fun ActionToolbarRow(
-    canUndo: Boolean,
+private fun RoyalActionToolbarRow(
     canHint: Boolean,
     isHintLoading: Boolean,
     canResign: Boolean,
-    onUndo: () -> Unit,
+    onNewGame: () -> Unit,
     onHint: () -> Unit,
     onFlip: () -> Unit,
     onResign: () -> Unit
@@ -1526,17 +1549,16 @@ private fun ActionToolbarRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         FilledTonalButton(
-            onClick = onUndo,
-            enabled = canUndo,
+            onClick = onNewGame,
             shape = RoundedCornerShape(14.dp),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
             modifier = Modifier
-                .weight(1f)
+                .weight(1.0f)
                 .heightIn(min = 48.dp)
         ) {
-            Icon(Icons.AutoirroredFallbackUndo, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(4.dp))
-            Text("Zpět", fontSize = 12.sp, maxLines = 1)
+            Text("Nová", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
 
         Button(
@@ -1555,10 +1577,10 @@ private fun ActionToolbarRow(
                     modifier = Modifier.size(16.dp)
                 )
             } else {
-                Icon(Icons.Default.Lightbulb, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
             }
-            Spacer(Modifier.width(4.dp))
-            Text("Nápověda", fontSize = 12.sp, maxLines = 1)
+            Spacer(Modifier.width(5.dp))
+            Text("Rádce", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
 
         FilledTonalButton(
@@ -1590,9 +1612,6 @@ private fun ActionToolbarRow(
     }
 }
 
-private val Icons.AutoirroredFallbackUndo
-    get() = Icons.AutoMirrored.Filled.Undo
-
 @Composable
 private fun NewGameSettingsDialog(
     initialMode: PlayMode,
@@ -1600,8 +1619,10 @@ private fun NewGameSettingsDialog(
     initialDifficulty: BotDifficulty,
     initialTimePreset: TimeControlPreset,
     currentPalette: BoardPalette,
+    currentPieceStyle: PieceVisualStyle,
     showEvalBar: Boolean,
     onPaletteChange: (BoardPalette) -> Unit,
+    onPieceStyleChange: (PieceVisualStyle) -> Unit,
     onEvalBarToggle: (Boolean) -> Unit,
     onStartGame: (PlayMode, PieceColor, BotDifficulty, TimeControlPreset) -> Unit,
     onDismiss: () -> Unit
@@ -1613,7 +1634,7 @@ private fun NewGameSettingsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Nová partie & nastavení stolu", fontWeight = FontWeight.Bold) },
+        title = { Text("Královský stůl & nová partie", fontWeight = FontWeight.ExtraBold) },
         text = {
             Column(
                 modifier = Modifier
@@ -1621,6 +1642,33 @@ private fun NewGameSettingsDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                Text("Styl šachových figur:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (styleItem in PieceVisualStyle.entries) {
+                        FilterChip(
+                            selected = currentPieceStyle == styleItem,
+                            onClick = { onPieceStyleChange(styleItem) },
+                            label = { Text(styleItem.labelCz) }
+                        )
+                    }
+                }
+
+                Text("Provedení šachovnice:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    for (pal in BoardPalette.entries) {
+                        FilterChip(
+                            selected = currentPalette == pal,
+                            onClick = { onPaletteChange(pal) },
+                            label = { Text(pal.labelCz) }
+                        )
+                    }
+                }
+
+                HorizontalDivider()
+
                 Text("Herní režim:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (pm in PlayMode.entries) {
@@ -1649,6 +1697,11 @@ private fun NewGameSettingsDialog(
                                 color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .border(
+                                        width = if (active) 1.5.dp else 0.dp,
+                                        color = if (active) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                        shape = RoundedCornerShape(12.dp)
+                                    )
                                     .clickable { diff = bd }
                             ) {
                                 Row(
@@ -1694,28 +1747,12 @@ private fun NewGameSettingsDialog(
                     }
                 }
 
-                HorizontalDivider()
-
-                Text("Vzhled šachovnice:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    for (pal in BoardPalette.entries) {
-                        FilterChip(
-                            selected = currentPalette == pal,
-                            onClick = { onPaletteChange(pal) },
-                            label = { Text(pal.labelCz) }
-                        )
-                    }
-                }
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Zobrazovat sloupec hodnocení (Eval Bar)", fontSize = 13.sp)
+                    Text("Zobrazovat sloupec převahy (Eval Bar)", fontSize = 13.sp)
                     Switch(checked = showEvalBar, onCheckedChange = onEvalBarToggle)
                 }
             }
@@ -1731,7 +1768,7 @@ private fun NewGameSettingsDialog(
                     onStartGame(mode, chosenColor, diff, clock)
                 }
             ) {
-                Text("Spustit partii")
+                Text("Zahájit partii")
             }
         },
         dismissButton = {
@@ -1768,7 +1805,7 @@ private fun OnlineAccountAndLeaderboardDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Online ELO žebříček & účet", fontWeight = FontWeight.Bold) },
+        title = { Text("Královský žebříček ELO & účet", fontWeight = FontWeight.Bold) },
         text = {
             Column(
                 modifier = Modifier
