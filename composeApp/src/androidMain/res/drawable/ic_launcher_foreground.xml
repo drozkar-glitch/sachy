@@ -6,105 +6,158 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <path
-        android:fillColor="#55000000"
-        android:pathData="M31,81.5a23,4.2 0 1,0 46,0a23,4.2 0 1,0 -46,0z" />
-
-    <path android:pathData="M33,77.5C33,74.8 42.4,73 54,73C65.6,73 75,74.8 75,77.5L75,80.5C75,83.2 65.6,85 54,85C42.4,85 33,83.2 33,80.5Z">
+    <!-- 1. Vrzeny 3D stin pod podstavcem (uvnitr bezpecne zony 66x66 dp) -->
+    <path android:pathData="M55,76.5A24,4.4 0 1,0 55.01,76.5Z">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:type="linear"
-                android:startX="33"
-                android:startY="79"
-                android:endX="75"
-                android:endY="79">
-                <item android:offset="0.0" android:color="#FFD97706" />
-                <item android:offset="0.32" android:color="#FFFDE68A" />
-                <item android:offset="0.7" android:color="#FFF59E0B" />
-                <item android:offset="1.0" android:color="#FF92400E" />
+                android:type="radial"
+                android:centerX="55"
+                android:centerY="80.9"
+                android:gradientRadius="24">
+                <item android:offset="0.0" android:color="#88000000" />
+                <item android:offset="0.65" android:color="#38000000" />
+                <item android:offset="1.0" android:color="#00000000" />
             </gradient>
         </aapt:attr>
     </path>
 
-    <path android:pathData="M37.5,71.5C37.5,69.5 44.8,68 54,68C63.2,68 70.5,69.5 70.5,71.5L72.5,76.5C72.5,78.5 64.2,80 54,80C43.8,80 35.5,78.5 35.5,76.5Z">
+    <!-- 2. Spodni zlaty prstenec podstavce -->
+    <path
+        android:pathData="M31.5,78C31.5,75.2 41.6,73.5 54,73.5C66.4,73.5 76.5,75.2 76.5,78C76.5,80.8 66.4,82.6 54,82.6C41.6,82.6 31.5,80.8 31.5,78Z"
+        android:strokeColor="#FF2B180A"
+        android:strokeWidth="1.0">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="linear"
-                android:startX="36"
-                android:startY="70"
-                android:endX="72"
+                android:startX="31.5"
+                android:startY="78"
+                android:endX="76.5"
                 android:endY="78">
-                <item android:offset="0.0" android:color="#FFF8FAFC" />
-                <item android:offset="0.45" android:color="#FFE2E8F0" />
-                <item android:offset="1.0" android:color="#FF64748B" />
+                <item android:offset="0.0" android:color="#FF78350F" />
+                <item android:offset="0.28" android:color="#FFFEF08A" />
+                <item android:offset="0.62" android:color="#FFF59E0B" />
+                <item android:offset="1.0" android:color="#FF78350F" />
             </gradient>
         </aapt:attr>
     </path>
 
-    <path android:pathData="M55,25.5C63.5,27.5 69.5,35.5 70.5,46.5C71.2,54.5 68.8,62.5 66.5,68.5L58.5,68.5C61,60.5 61.5,48.5 58.5,38.5Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="linear"
-                android:startX="56"
-                android:startY="25"
-                android:endX="71"
-                android:endY="68">
-                <item android:offset="0.0" android:color="#FFFCD34D" />
-                <item android:offset="0.5" android:color="#FFF59E0B" />
-                <item android:offset="1.0" android:color="#FF92400E" />
-            </gradient>
-        </aapt:attr>
-    </path>
-
-    <path android:pathData="M40,69.5C39.2,61.5 41.5,54.2 46.5,48.5C43.5,48.8 39.2,49.8 35.8,48.2C33.2,47 32.2,44.2 33.4,41.6C35.2,37.8 40.2,33.5 44.8,30.2L44.2,24.2L50.4,27.6C53.6,26.8 57.2,27.6 59.8,30.2C64.2,34.6 66.2,43.8 65.2,53.8C64.4,60.8 63.2,65.6 64.5,69.5Z">
+    <!-- 3. Soustruzeny slonovinovy 3D podstavec -->
+    <path
+        android:pathData="M33,76.8C33,72.4 38.2,70.8 39.2,67.6L68.8,67.6C69.8,70.8 75,72.4 75,76.8C68.5,80.2 39.5,80.2 33,76.8Z"
+        android:strokeColor="#FF2B1D12"
+        android:strokeWidth="1.15"
+        android:strokeLineJoin="round">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="linear"
                 android:startX="33"
+                android:startY="73"
+                android:endX="75"
+                android:endY="73">
+                <item android:offset="0.0" android:color="#FFD4CBB8" />
+                <item android:offset="0.25" android:color="#FFFFFFFF" />
+                <item android:offset="0.54" android:color="#FFF6EFE0" />
+                <item android:offset="0.82" android:color="#FFC2B093" />
+                <item android:offset="1.0" android:color="#FF8C795E" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- 4. Zlata obroucka nad podstavcem -->
+    <path
+        android:pathData="M37.5,67.2C37.5,65.5 44.9,64.4 54,64.4C63.1,64.4 70.5,65.5 70.5,67.2C70.5,68.9 63.1,70.0 54,70.0C44.9,70.0 37.5,68.9 37.5,67.2Z"
+        android:strokeColor="#FF2B180A"
+        android:strokeWidth="0.9">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="37.5"
+                android:startY="67.2"
+                android:endX="70.5"
+                android:endY="67.2">
+                <item android:offset="0.0" android:color="#FF92400E" />
+                <item android:offset="0.32" android:color="#FFFEF9C3" />
+                <item android:offset="0.66" android:color="#FFF59E0B" />
+                <item android:offset="1.0" android:color="#FF78350F" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- 5. Kralovska modelovana 3D zlata hriva na siji jezdce -->
+    <path
+        android:pathData="M53.5,26.2C64.8,28.5 73.2,38.8 72.6,52.4C72.2,58.6 70.0,63.2 67.6,66.8L59.5,66.8C62.2,56.2 61.8,39.5 53.5,26.2Z"
+        android:strokeColor="#FF2B180A"
+        android:strokeWidth="1.1"
+        android:strokeLineJoin="round">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="53"
                 android:startY="26"
-                android:endX="66"
-                android:endY="69">
-                <item android:offset="0.0" android:color="#FFFFFFFF" />
-                <item android:offset="0.38" android:color="#FFF1F5F9" />
-                <item android:offset="0.74" android:color="#FFCBD5E1" />
-                <item android:offset="1.0" android:color="#FF64748B" />
+                android:endX="73"
+                android:endY="66">
+                <item android:offset="0.0" android:color="#FFFEF08A" />
+                <item android:offset="0.38" android:color="#FFF59E0B" />
+                <item android:offset="0.76" android:color="#FFD97706" />
+                <item android:offset="1.0" android:color="#FF78350F" />
             </gradient>
         </aapt:attr>
     </path>
 
-    <path android:pathData="M44.8,30.2C40.5,33.4 36.2,37.4 34.6,41.2C33.8,43 34.5,45 36.5,45.8C39.8,47 44.8,45.8 49.2,43.2C51.5,41.8 52.8,39.5 52.4,37.2C51.8,33.5 48.5,30.8 44.8,30.2Z">
+    <!-- Vlny na zlate hrive pro vetsi plasticnost -->
+    <path
+        android:pathData="M61.5,33.5C66.2,36.2 68.8,40.5 69.2,44.2M62.5,43.5C66.8,46.2 69.0,50.2 69.0,54.0M61.8,53.2C65.4,55.6 67.4,59.0 67.2,62.4"
+        android:strokeColor="#9978350F"
+        android:strokeWidth="1.2"
+        android:strokeLineCap="round" />
+
+    <!-- 6. Hlavni 3D slonovinova plastika hlavy, sije a hrudi hrebce -->
+    <path
+        android:pathData="M38.8,66.8C37.6,58.4 41.2,51.2 47.6,46.4C42.4,48.0 35.8,48.8 32.4,45.8C29.8,43.5 30.2,39.0 34.4,35.2C38.6,31.4 42.8,28.8 46.2,27.2L44.8,22.5L51.6,26.0C58.8,26.2 65.4,33.4 66.2,46.4C66.8,55.2 64.6,61.6 66.2,66.8C58.2,68.8 46.8,68.8 38.8,66.8Z"
+        android:strokeColor="#FF2B1D12"
+        android:strokeWidth="1.2"
+        android:strokeLineJoin="round">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="linear"
-                android:startX="34"
-                android:startY="30"
-                android:endX="52"
-                android:endY="46">
-                <item android:offset="0.0" android:color="#FFFFFFFF" />
-                <item android:offset="1.0" android:color="#00FFFFFF" />
+                android:startX="31"
+                android:startY="38"
+                android:endX="67"
+                android:endY="52">
+                <item android:offset="0.0" android:color="#FFE5DEC9" />
+                <item android:offset="0.24" android:color="#FFFFFFFF" />
+                <item android:offset="0.55" android:color="#FFF7EFE1" />
+                <item android:offset="0.84" android:color="#FFC6B497" />
+                <item android:offset="1.0" android:color="#FF8F7C60" />
             </gradient>
         </aapt:attr>
     </path>
 
-    <path android:pathData="M38.5,68.2C38.5,66.8 45.4,65.8 54,65.8C62.6,65.8 69.5,66.8 69.5,68.2C69.5,69.6 62.6,70.6 54,70.6C45.4,70.6 38.5,69.6 38.5,68.2Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="linear"
-                android:startX="38.5"
-                android:startY="68"
-                android:endX="69.5"
-                android:endY="68">
-                <item android:offset="0.0" android:color="#FFB45309" />
-                <item android:offset="0.4" android:color="#FFFDE68A" />
-                <item android:offset="1.0" android:color="#FF92400E" />
-            </gradient>
-        </aapt:attr>
-    </path>
+    <!-- 7. Jemne 3D stinovani svalstva krku a celisti -->
+    <path
+        android:fillColor="#2E8A765A"
+        android:pathData="M47.6,46.4C53.2,44.2 56.8,39.8 57.6,34.4C60.8,39.2 62.2,48.8 60.4,66.2L52.8,66.6C54.6,56.8 53.2,49.8 47.6,46.4Z" />
 
+    <!-- 8. Leskla svetelna 3D hrana (rim light) po hrbetu nosu a hrudi -->
     <path
-        android:fillColor="#FF0F172A"
-        android:pathData="M43.2,35.6a2.3,2.3 0 1,0 4.6,0a2.3,2.3 0 1,0 -4.6,0z" />
+        android:pathData="M45.8,29.2C41.8,31.4 37.2,34.6 34.2,38.4M44.2,49.8C40.4,54.2 39.6,59.8 40.4,65.0"
+        android:strokeColor="#CCFFFFFF"
+        android:strokeWidth="1.45"
+        android:strokeLineCap="round" />
+
+    <!-- Nozdra jezdce -->
     <path
-        android:fillColor="#FF10B981"
-        android:pathData="M44.0,35.4a1.3,1.3 0 1,0 2.6,0a1.3,1.3 0 1,0 -2.6,0z" />
+        android:fillColor="#FF3B2818"
+        android:pathData="M34.2,41.6A1.25,0.95 0 1,0 34.21,41.6Z" />
+
+    <!-- 9. Kralovske oko se zlatym odleskem -->
+    <path
+        android:fillColor="#FF111827"
+        android:pathData="M44.2,32.6A2.35,2.35 0 1,0 44.21,32.6Z" />
+    <path
+        android:fillColor="#FFF59E0B"
+        android:pathData="M44.0,33.2A1.35,1.35 0 1,0 44.01,33.2Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M43.4,33.6A0.55,0.55 0 1,0 43.41,33.6Z" />
 </vector>
