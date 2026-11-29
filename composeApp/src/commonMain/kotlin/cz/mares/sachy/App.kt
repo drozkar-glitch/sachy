@@ -21,6 +21,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -29,6 +31,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.random.Random
@@ -74,6 +78,12 @@ private val storageJson = Json {
     encodeDefaults = true
 }
 
+private sealed interface LeaderboardTabFilter {
+    data object OverallElo : LeaderboardTabFilter
+    data object OnlinePvp : LeaderboardTabFilter
+    data class SpecificBot(val bot: BotDifficulty) : LeaderboardTabFilter
+}
+
 @Composable
 fun App() {
     val isDark = isSystemInDarkTheme()
@@ -104,8 +114,10 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
     val kvStore = rememberKeyValueStore()
     val credentialBridge = rememberCredentialBridge()
     val soundPlayer = rememberChessSoundPlayer()
+    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val engine = remember { HybridChessAutomaton() }
+    val onlineSyncMutex = remember { Mutex() }
 
     var soundEnabled by remember { mutableStateOf(kvStore.getString("sound_on", "1") == "1") }
     var showEvalBar by remember { mutableStateOf(kvStore.getString("eval_bar", "1") == "1") }
@@ -153,6 +165,10 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
     var eloSettledForGame by remember { mutableStateOf(false) }
     var lastEloChangeBanner by remember { mutableStateOf<String?>(null) }
 
+    // Stav ziveho online stolu
+    var activeOnlineRoom by remember { mutableStateOf<OnlineRoomData?>(null) }
+    var settledOnlineGameNumber by remember { mutableStateOf(0) }
+
     var selectedSquare by remember { mutableStateOf(-1) }
     var pendingPromotionMoves by remember { mutableStateOf<List<ChessMove>>(emptyList()) }
     var hintMove by remember { mutableStateOf<ChessMove?>(null) }
@@ -161,6 +177,9 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
 
     var showNewGameDialog by remember { mutableStateOf(false) }
     var showAccountDialog by remember { mutableStateOf(false) }
+    var showOnlineAuthGateDialog by remember { mutableStateOf(false) }
+    var showOnlineSalonDialog by remember { mutableStateOf(false) }
+    var showLeaveOnlineConfirmDialog by remember { mutableStateOf(false) }
     var showResignConfirmDialog by remember { mutableStateOf(false) }
     var statusToast by remember { mutableStateOf<String?>(null) }
 
@@ -194,6 +213,8 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
         snapSource: String = engineSourceLabel,
         snapSettled: Boolean = eloSettledForGame
     ) {
+        // Zivy sitovy stul neukladame jako lokalni offline partii
+        if (snapMode == PlayMode.ONLINE_TABLE) return
         try {
             val latestState = snapStates.lastOrNull() ?: ChessRules.initialState()
             val snap = SavedGameSnapshot(
@@ -223,37 +244,39 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
         if (raw.isNotBlank()) {
             try {
                 val snap = storageJson.decodeFromString<SavedGameSnapshot>(raw)
-                val base = ChessRules.parseFen(snap.initialFen) ?: ChessRules.initialState()
-                val rebuilt = ArrayList<ChessGameState>(snap.moves.size + 1)
-                rebuilt.add(base)
-                var cursor = base
-                var valid = true
-                for (rec in snap.moves) {
-                    val legal = ChessRules.generateLegalMoves(cursor)
-                    if (rec.move !in legal) {
-                        valid = false
-                        break
+                if (snap.playMode != PlayMode.ONLINE_TABLE) {
+                    val base = ChessRules.parseFen(snap.initialFen) ?: ChessRules.initialState()
+                    val rebuilt = ArrayList<ChessGameState>(snap.moves.size + 1)
+                    rebuilt.add(base)
+                    var cursor = base
+                    var valid = true
+                    for (rec in snap.moves) {
+                        val legal = ChessRules.generateLegalMoves(cursor)
+                        if (rec.move !in legal) {
+                            valid = false
+                            break
+                        }
+                        cursor = ChessRules.makeMove(cursor, rec.move)
+                        rebuilt.add(cursor)
                     }
-                    cursor = ChessRules.makeMove(cursor, rec.move)
-                    rebuilt.add(cursor)
-                }
-                if (valid) {
-                    initialFen = snap.initialFen
-                    statesHistory = rebuilt
-                    moves = snap.moves
-                    viewingPly = snap.moves.size
-                    status = snap.status
-                    playMode = snap.playMode
-                    playerSide = snap.playerSide
-                    difficulty = snap.difficulty
-                    timePreset = snap.timePreset
-                    whiteTimeMs = snap.whiteTimeMs
-                    blackTimeMs = snap.blackTimeMs
-                    evalWhiteCp = snap.evalWhiteCp
-                    mateWhite = snap.mateWhite
-                    openingName = snap.openingName
-                    engineSourceLabel = cleanSubtitleLabel(snap.engineSourceLabel)
-                    eloSettledForGame = snap.eloSettledForGame
+                    if (valid) {
+                        initialFen = snap.initialFen
+                        statesHistory = rebuilt
+                        moves = snap.moves
+                        viewingPly = snap.moves.size
+                        status = snap.status
+                        playMode = snap.playMode
+                        playerSide = snap.playerSide
+                        difficulty = snap.difficulty
+                        timePreset = snap.timePreset
+                        whiteTimeMs = snap.whiteTimeMs
+                        blackTimeMs = snap.blackTimeMs
+                        evalWhiteCp = snap.evalWhiteCp
+                        mateWhite = snap.mateWhite
+                        openingName = snap.openingName
+                        engineSourceLabel = cleanSubtitleLabel(snap.engineSourceLabel)
+                        eloSettledForGame = snap.eloSettledForGame
+                    }
                 }
             } catch (_: Throwable) {
             }
@@ -270,11 +293,13 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
     val liveState = statesHistory.last()
     val displayedState = statesHistory[viewingPly.coerceIn(0, statesHistory.lastIndex)]
     val isViewingHistory = viewingPly < moves.size
-    val boardFlipped = if (playMode == PlayMode.VS_AUTOMAT) {
-        (playerSide == PieceColor.BLACK) xor manualFlip
-    } else {
-        manualFlip
+    val boardFlipped = when (playMode) {
+        PlayMode.VS_AUTOMAT, PlayMode.ONLINE_TABLE -> (playerSide == PieceColor.BLACK) xor manualFlip
+        PlayMode.TWO_PLAYERS -> manualFlip
     }
+
+    // V online hre proti cloveku je Eval Bar behem partie skryty (ferova hra bez pocitacove napovedy)
+    val effectiveShowEvalBar = showEvalBar && (playMode != PlayMode.ONLINE_TABLE || status.isFinished)
 
     val legalMovesLive = remember(liveState, moves.size, status) {
         if (status.isFinished) emptyList() else ChessRules.generateLegalMoves(liveState)
@@ -294,6 +319,136 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
 
     val materialSummary = remember(displayedState) {
         ChessRules.computeCapturedMaterial(displayedState)
+    }
+
+    fun openOnlineFlow() {
+        val prof = playerProfile
+        if (prof == null) {
+            showOnlineAuthGateDialog = true
+        } else {
+            val room = activeOnlineRoom
+            if (playMode == PlayMode.ONLINE_TABLE && room != null) {
+                if (room.stage == OnlineRoomData.STAGE_WAITING || status.isFinished) {
+                    val myKey = ChessOnlineRepository.toFirebaseSafeKey(prof.nick)
+                    scope.launch {
+                        OnlineRoomManager.leaveOrCloseRoom(room, myKey)
+                    }
+                    activeOnlineRoom = null
+                    playMode = PlayMode.VS_AUTOMAT
+                    showOnlineSalonDialog = true
+                } else {
+                    showLeaveOnlineConfirmDialog = true
+                }
+            } else {
+                showOnlineSalonDialog = true
+            }
+        }
+    }
+
+    fun enterOnlineRoom(room: OnlineRoomData, myColor: PieceColor) {
+        val reconstructed = OnlineRoomManager.reconstructGameFromRoom(room)
+        val latest = reconstructed.states.last()
+        val rawEval = PeSTOEvaluation.evaluateForSideToMove(latest)
+        val whiteEval = if (latest.sideToMove == PieceColor.WHITE) rawEval else -rawEval
+
+        activeOnlineRoom = room
+        settledOnlineGameNumber = if (reconstructed.status.isFinished) room.gameNumber else 0
+        initialFen = room.initialFen
+        statesHistory = reconstructed.states
+        moves = reconstructed.moves
+        viewingPly = reconstructed.moves.size
+        status = reconstructed.status
+        playMode = PlayMode.ONLINE_TABLE
+        playerSide = myColor
+        manualFlip = false
+        timePreset = room.timePreset
+        whiteTimeMs = room.whiteTimeMs
+        blackTimeMs = room.blackTimeMs
+        evalWhiteCp = whiteEval
+        mateWhite = null
+        openingName = OpeningBook.detectOpeningName(latest)
+        engineSourceLabel = if (room.stage == OnlineRoomData.STAGE_WAITING) {
+            "Online stůl #${room.roomId} • Čekání na soupeře"
+        } else {
+            "Online stůl #${room.roomId}"
+        }
+        principalVariationCz = ""
+        eloSettledForGame = false
+        lastEloChangeBanner = null
+        selectedSquare = -1
+        pendingPromotionMoves = emptyList()
+        hintMove = null
+        showOnlineSalonDialog = false
+    }
+
+    fun startNewLocalGame(
+        newMode: PlayMode = PlayMode.VS_AUTOMAT,
+        chosenSide: PieceColor = playerSide,
+        newDifficulty: BotDifficulty = difficulty,
+        newTimePreset: TimeControlPreset = timePreset
+    ) {
+        val existingRoom = activeOnlineRoom
+        val prof = playerProfile
+        if (existingRoom != null && prof != null) {
+            val myKey = ChessOnlineRepository.toFirebaseSafeKey(prof.nick)
+            scope.launch {
+                OnlineRoomManager.leaveOrCloseRoom(existingRoom, myKey)
+            }
+        }
+        activeOnlineRoom = null
+        settledOnlineGameNumber = 0
+
+        val parsed = ChessRules.initialState()
+        val resolvedFen = ChessGameState.INITIAL_FEN
+
+        initialFen = resolvedFen
+        statesHistory = listOf(parsed)
+        moves = emptyList()
+        viewingPly = 0
+        status = GameStatus.ONGOING
+        playMode = newMode
+        playerSide = chosenSide
+        manualFlip = false
+        difficulty = newDifficulty
+        timePreset = newTimePreset
+        whiteTimeMs = newTimePreset.initialMs
+        blackTimeMs = newTimePreset.initialMs
+        evalWhiteCp = 15
+        mateWhite = null
+        openingName = null
+        engineSourceLabel = if (newMode == PlayMode.VS_AUTOMAT) {
+            "${newDifficulty.titleCz} • ${newDifficulty.approxElo} ELO"
+        } else {
+            "2 hráči u stolu"
+        }
+        principalVariationCz = ""
+        eloSettledForGame = false
+        lastEloChangeBanner = null
+        selectedSquare = -1
+        pendingPromotionMoves = emptyList()
+        hintMove = null
+
+        scope.launch {
+            engine.resetEngineCache()
+        }
+
+        persistCurrentSnapshot(
+            snapInitialFen = resolvedFen,
+            snapStates = listOf(parsed),
+            snapMoves = emptyList(),
+            snapStatus = GameStatus.ONGOING,
+            snapMode = newMode,
+            snapSide = chosenSide,
+            snapDiff = newDifficulty,
+            snapTime = newTimePreset,
+            snapWhiteMs = newTimePreset.initialMs,
+            snapBlackMs = newTimePreset.initialMs,
+            snapEval = 15,
+            snapMate = null,
+            snapOpening = null,
+            snapSource = engineSourceLabel,
+            snapSettled = false
+        )
     }
 
     fun applyCommittedMove(
@@ -359,111 +514,313 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
             else -> playSfx(ChessSoundEffect.MOVE)
         }
 
-        persistCurrentSnapshot(
-            snapStates = updatedStates,
-            snapMoves = updatedMoves,
-            snapStatus = nextStatus,
-            snapWhiteMs = nextWhiteMs,
-            snapBlackMs = nextBlackMs,
-            snapEval = resolvedEval,
-            snapMate = mateAfterWhite,
-            snapOpening = detectedOpening,
-            snapSource = engineSourceLabel
-        )
-    }
+        val currentRoom = activeOnlineRoom
+        if (playMode == PlayMode.ONLINE_TABLE && currentRoom != null) {
+            val newMovesUci = updatedMoves.joinToString(" ") { it.uci }
+            val newFen = ChessRules.toFen(stateAfter)
+            val snapW = nextWhiteMs
+            val snapB = nextBlackMs
+            val myCol = playerSide
+            val optimisticRoom = currentRoom.copy(
+                movesUci = newMovesUci,
+                currentFen = newFen,
+                statusKey = nextStatus.name,
+                stage = if (nextStatus.isFinished) OnlineRoomData.STAGE_FINISHED else OnlineRoomData.STAGE_PLAYING,
+                whiteTimeMs = snapW,
+                blackTimeMs = snapB,
+                drawOfferBy = ""
+            )
+            activeOnlineRoom = optimisticRoom
 
-    fun startNewGame(
-        newMode: PlayMode = playMode,
-        chosenSide: PieceColor = playerSide,
-        newDifficulty: BotDifficulty = difficulty,
-        newTimePreset: TimeControlPreset = timePreset
-    ) {
-        val parsed = ChessRules.initialState()
-        val resolvedFen = ChessGameState.INITIAL_FEN
-
-        initialFen = resolvedFen
-        statesHistory = listOf(parsed)
-        moves = emptyList()
-        viewingPly = 0
-        status = GameStatus.ONGOING
-        playMode = newMode
-        playerSide = chosenSide
-        manualFlip = false
-        difficulty = newDifficulty
-        timePreset = newTimePreset
-        whiteTimeMs = newTimePreset.initialMs
-        blackTimeMs = newTimePreset.initialMs
-        evalWhiteCp = 15
-        mateWhite = null
-        openingName = null
-        engineSourceLabel = if (newMode == PlayMode.VS_AUTOMAT) {
-            "${newDifficulty.titleCz} • ${newDifficulty.approxElo} ELO"
+            scope.launch {
+                onlineSyncMutex.withLock {
+                    val pushed = OnlineRoomManager.submitMove(
+                        room = optimisticRoom,
+                        myColor = myCol,
+                        newMovesUci = newMovesUci,
+                        newFen = newFen,
+                        nextStatus = nextStatus,
+                        nextWhiteTimeMs = snapW,
+                        nextBlackTimeMs = snapB
+                    )
+                    if (pushed != null) {
+                        activeOnlineRoom = pushed
+                    }
+                }
+            }
         } else {
-            "2 hráči u stolu"
+            persistCurrentSnapshot(
+                snapStates = updatedStates,
+                snapMoves = updatedMoves,
+                snapStatus = nextStatus,
+                snapWhiteMs = nextWhiteMs,
+                snapBlackMs = nextBlackMs,
+                snapEval = resolvedEval,
+                snapMate = mateAfterWhite,
+                snapOpening = detectedOpening,
+                snapSource = engineSourceLabel
+            )
         }
-        principalVariationCz = ""
-        eloSettledForGame = false
-        lastEloChangeBanner = null
-        selectedSquare = -1
-        pendingPromotionMoves = emptyList()
-        hintMove = null
-
-        scope.launch {
-            engine.resetEngineCache()
-        }
-
-        persistCurrentSnapshot(
-            snapInitialFen = resolvedFen,
-            snapStates = listOf(parsed),
-            snapMoves = emptyList(),
-            snapStatus = GameStatus.ONGOING,
-            snapMode = newMode,
-            snapSide = chosenSide,
-            snapDiff = newDifficulty,
-            snapTime = newTimePreset,
-            snapWhiteMs = newTimePreset.initialMs,
-            snapBlackMs = newTimePreset.initialMs,
-            snapEval = 15,
-            snapMate = null,
-            snapOpening = null,
-            snapSource = engineSourceLabel,
-            snapSettled = false
-        )
     }
 
-    // Sachove hodiny
-    LaunchedEffect(status, timePreset, liveState.sideToMove, moves.size) {
+    // Ziva synchronizace online stolu (tahy, prisednuti soupere, smir, odveta, odpojeni)
+    LaunchedEffect(playMode, activeOnlineRoom?.roomId) {
+        val roomId = activeOnlineRoom?.roomId
+        if (playMode != PlayMode.ONLINE_TABLE || roomId.isNullOrBlank()) return@LaunchedEffect
+
+        var lastHeartbeatAt = 0L
+        var lastObservedOppSeenValue = -1L
+        var localTimeWhenOppSeenChanged = currentTimeMillis()
+
+        while (playMode == PlayMode.ONLINE_TABLE && activeOnlineRoom?.roomId == roomId) {
+            val now = currentTimeMillis()
+            val localRoomSnap = activeOnlineRoom
+            if (localRoomSnap != null && now - lastHeartbeatAt >= 4800L) {
+                lastHeartbeatAt = now
+                OnlineRoomManager.sendHeartbeat(
+                    roomId = roomId,
+                    myColor = playerSide,
+                    isWaitingHost = localRoomSnap.stage == OnlineRoomData.STAGE_WAITING
+                )
+            }
+
+            onlineSyncMutex.withLock {
+                val curRoom = activeOnlineRoom
+                if (curRoom != null && curRoom.roomId == roomId) {
+                    val remote = OnlineRoomManager.fetchRoom(roomId)
+                    if (remote == null) {
+                        if (curRoom.stage == OnlineRoomData.STAGE_WAITING) {
+                            activeOnlineRoom = null
+                            playMode = PlayMode.VS_AUTOMAT
+                            statusToast = "Online stůl byl uzavřen."
+                        }
+                    } else {
+                        val prof = playerProfile
+                        val myKey = prof?.let { ChessOnlineRepository.toFirebaseSafeKey(it.nick) } ?: ""
+
+                        // 1. Kontrola zahajene odvety (nove cislo hry u stejneho stolu)
+                        if (remote.gameNumber > curRoom.gameNumber) {
+                            val newMyColor = remote.colorForPlayerKey(myKey) ?: playerSide.opposite
+                            val rebuilt = OnlineRoomManager.reconstructGameFromRoom(remote)
+                            activeOnlineRoom = remote
+                            playerSide = newMyColor
+                            manualFlip = false
+                            statesHistory = rebuilt.states
+                            moves = rebuilt.moves
+                            viewingPly = rebuilt.moves.size
+                            status = rebuilt.status
+                            timePreset = remote.timePreset
+                            whiteTimeMs = remote.whiteTimeMs
+                            blackTimeMs = remote.blackTimeMs
+                            evalWhiteCp = 15
+                            mateWhite = null
+                            openingName = null
+                            engineSourceLabel = "Online stůl #${remote.roomId} • Odveta"
+                            lastEloChangeBanner = null
+                            selectedSquare = -1
+                            pendingPromotionMoves = emptyList()
+                            hintMove = null
+                            lastObservedOppSeenValue = -1L
+                            localTimeWhenOppSeenChanged = currentTimeMillis()
+                            playSfx(ChessSoundEffect.CASTLE)
+                            statusToast = "Odveta zahájena! Hraješ za: ${newMyColor.titleCz}"
+                        } else {
+                            // 2. Prechod z cekarny do zive hry
+                            if (curRoom.stage == OnlineRoomData.STAGE_WAITING && remote.stage == OnlineRoomData.STAGE_PLAYING) {
+                                engineSourceLabel = "Online stůl #${remote.roomId}"
+                                localTimeWhenOppSeenChanged = currentTimeMillis()
+                                playSfx(ChessSoundEffect.CASTLE)
+                                val oppNick = if (playerSide == PieceColor.WHITE) remote.blackNick else remote.whiteNick
+                                statusToast = "Soupeř $oppNick přisedl ke stolu! Partie začíná."
+                            }
+
+                            // 3. Prijem noveho tahu od soupere
+                            val remotePlyCount = remote.movesUci.trim().split(' ').count { it.isNotBlank() }
+                            if (remotePlyCount > moves.size) {
+                                val rebuilt = OnlineRoomManager.reconstructGameFromRoom(remote)
+                                val latest = rebuilt.states.last()
+                                val rawEval = PeSTOEvaluation.evaluateForSideToMove(latest)
+                                val whiteEval = if (latest.sideToMove == PieceColor.WHITE) rawEval else -rawEval
+                                val lastRec = rebuilt.moves.lastOrNull()
+
+                                statesHistory = rebuilt.states
+                                moves = rebuilt.moves
+                                viewingPly = rebuilt.moves.size
+                                status = rebuilt.status
+                                whiteTimeMs = remote.whiteTimeMs
+                                blackTimeMs = remote.blackTimeMs
+                                evalWhiteCp = whiteEval
+                                mateWhite = null
+                                openingName = OpeningBook.detectOpeningName(latest) ?: openingName
+                                selectedSquare = -1
+                                pendingPromotionMoves = emptyList()
+
+                                when {
+                                    rebuilt.status.isFinished -> playSfx(ChessSoundEffect.GAME_OVER)
+                                    lastRec?.isCheck == true -> playSfx(ChessSoundEffect.CHECK)
+                                    lastRec?.move?.isCastling == true -> playSfx(ChessSoundEffect.CASTLE)
+                                    lastRec != null && (lastRec.capturedPiece != 0 || lastRec.move.isEnPassant) -> playSfx(ChessSoundEffect.CAPTURE)
+                                    else -> playSfx(ChessSoundEffect.MOVE)
+                                }
+                            } else if (remote.resolvedStatus.isFinished && !status.isFinished) {
+                                status = remote.resolvedStatus
+                                whiteTimeMs = remote.whiteTimeMs
+                                blackTimeMs = remote.blackTimeMs
+                                playSfx(ChessSoundEffect.GAME_OVER)
+                            }
+
+                            activeOnlineRoom = remote
+
+                            // 4. Sledovani spojeni soupere na lokalnim case (bez chyby posunu hodin mezi telefony)
+                            if (remote.stage == OnlineRoomData.STAGE_PLAYING && !status.isFinished) {
+                                val oppSeen = if (playerSide == PieceColor.WHITE) remote.blackSeenAt else remote.whiteSeenAt
+                                if (oppSeen != lastObservedOppSeenValue) {
+                                    lastObservedOppSeenValue = oppSeen
+                                    localTimeWhenOppSeenChanged = currentTimeMillis()
+                                } else if (currentTimeMillis() - localTimeWhenOppSeenChanged > 75_000L) {
+                                    val abandonWin = if (playerSide == PieceColor.WHITE) {
+                                        GameStatus.ABANDONED_WHITE_WINS
+                                    } else {
+                                        GameStatus.ABANDONED_BLACK_WINS
+                                    }
+                                    val closed = OnlineRoomManager.finishByStatus(
+                                        room = remote,
+                                        finalStatus = abandonWin,
+                                        whiteMs = whiteTimeMs,
+                                        blackMs = blackTimeMs
+                                    )
+                                    if (closed != null) {
+                                        activeOnlineRoom = closed
+                                        status = abandonWin
+                                        playSfx(ChessSoundEffect.GAME_OVER)
+                                    }
+                                }
+                            }
+
+                            // 5. Spusteni odvety, pokud ji odsouhlasili oba hraci
+                            if (remote.stage == OnlineRoomData.STAGE_FINISHED &&
+                                remote.rematchWhite &&
+                                remote.rematchBlack &&
+                                myKey.isNotBlank()
+                            ) {
+                                val restarted = OnlineRoomManager.tryStartRematchIfBothReady(
+                                    room = remote,
+                                    myKey = myKey,
+                                    myLatestElo = prof?.elo ?: 1200
+                                )
+                                if (restarted != null && restarted.gameNumber > remote.gameNumber) {
+                                    val newMyColor = restarted.colorForPlayerKey(myKey) ?: playerSide.opposite
+                                    val rebuilt = OnlineRoomManager.reconstructGameFromRoom(restarted)
+                                    activeOnlineRoom = restarted
+                                    playerSide = newMyColor
+                                    manualFlip = false
+                                    statesHistory = rebuilt.states
+                                    moves = rebuilt.moves
+                                    viewingPly = 0
+                                    status = GameStatus.ONGOING
+                                    whiteTimeMs = restarted.whiteTimeMs
+                                    blackTimeMs = restarted.blackTimeMs
+                                    evalWhiteCp = 15
+                                    mateWhite = null
+                                    openingName = null
+                                    engineSourceLabel = "Online stůl #${restarted.roomId} • Odveta"
+                                    lastEloChangeBanner = null
+                                    selectedSquare = -1
+                                    playSfx(ChessSoundEffect.CASTLE)
+                                    statusToast = "Odveta zahájena! Hraješ za: ${newMyColor.titleCz}"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            delay(1100L)
+        }
+    }
+
+    // Sachove hodiny (pro offline i zive online partie)
+    LaunchedEffect(status, timePreset, liveState.sideToMove, moves.size, playMode, activeOnlineRoom?.stage) {
         if (!timePreset.hasClock || status.isFinished || moves.isEmpty()) return@LaunchedEffect
+        if (playMode == PlayMode.ONLINE_TABLE && activeOnlineRoom?.stage != OnlineRoomData.STAGE_PLAYING) return@LaunchedEffect
+
         var lastTick = currentTimeMillis()
+        var opponentZeroSince = 0L
+
         while (!status.isFinished) {
             delay(100L)
             val now = currentTimeMillis()
             val elapsed = (now - lastTick).coerceAtLeast(0L)
             lastTick = now
             val activeSide = statesHistory.last().sideToMove
+
             if (activeSide == PieceColor.WHITE) {
                 val next = (whiteTimeMs - elapsed).coerceAtLeast(0L)
                 whiteTimeMs = next
                 if (next <= 0L) {
-                    status = GameStatus.TIMEOUT_BLACK_WINS
-                    playSfx(ChessSoundEffect.GAME_OVER)
-                    persistCurrentSnapshot(snapStatus = GameStatus.TIMEOUT_BLACK_WINS, snapWhiteMs = 0L)
-                    break
+                    if (playMode == PlayMode.ONLINE_TABLE) {
+                        val room = activeOnlineRoom
+                        if (playerSide == PieceColor.WHITE && room != null) {
+                            status = GameStatus.TIMEOUT_BLACK_WINS
+                            playSfx(ChessSoundEffect.GAME_OVER)
+                            OnlineRoomManager.finishByStatus(room, GameStatus.TIMEOUT_BLACK_WINS, 0L, blackTimeMs)
+                            break
+                        } else if (room != null) {
+                            if (opponentZeroSince == 0L) opponentZeroSince = now
+                            if (now - opponentZeroSince >= 2500L) {
+                                val check = OnlineRoomManager.fetchRoom(room.roomId)
+                                val remotePly = check?.movesUci?.trim()?.split(' ')?.count { it.isNotBlank() } ?: moves.size
+                                if (remotePly <= moves.size) {
+                                    status = GameStatus.TIMEOUT_BLACK_WINS
+                                    playSfx(ChessSoundEffect.GAME_OVER)
+                                    OnlineRoomManager.finishByStatus(room, GameStatus.TIMEOUT_BLACK_WINS, 0L, blackTimeMs)
+                                }
+                                break
+                            }
+                        }
+                    } else {
+                        status = GameStatus.TIMEOUT_BLACK_WINS
+                        playSfx(ChessSoundEffect.GAME_OVER)
+                        persistCurrentSnapshot(snapStatus = GameStatus.TIMEOUT_BLACK_WINS, snapWhiteMs = 0L)
+                        break
+                    }
                 }
             } else {
                 val next = (blackTimeMs - elapsed).coerceAtLeast(0L)
                 blackTimeMs = next
                 if (next <= 0L) {
-                    status = GameStatus.TIMEOUT_WHITE_WINS
-                    playSfx(ChessSoundEffect.GAME_OVER)
-                    persistCurrentSnapshot(snapStatus = GameStatus.TIMEOUT_WHITE_WINS, snapBlackMs = 0L)
-                    break
+                    if (playMode == PlayMode.ONLINE_TABLE) {
+                        val room = activeOnlineRoom
+                        if (playerSide == PieceColor.BLACK && room != null) {
+                            status = GameStatus.TIMEOUT_WHITE_WINS
+                            playSfx(ChessSoundEffect.GAME_OVER)
+                            OnlineRoomManager.finishByStatus(room, GameStatus.TIMEOUT_WHITE_WINS, whiteTimeMs, 0L)
+                            break
+                        } else if (room != null) {
+                            if (opponentZeroSince == 0L) opponentZeroSince = now
+                            if (now - opponentZeroSince >= 2500L) {
+                                val check = OnlineRoomManager.fetchRoom(room.roomId)
+                                val remotePly = check?.movesUci?.trim()?.split(' ')?.count { it.isNotBlank() } ?: moves.size
+                                if (remotePly <= moves.size) {
+                                    status = GameStatus.TIMEOUT_WHITE_WINS
+                                    playSfx(ChessSoundEffect.GAME_OVER)
+                                    OnlineRoomManager.finishByStatus(room, GameStatus.TIMEOUT_WHITE_WINS, whiteTimeMs, 0L)
+                                }
+                                break
+                            }
+                        }
+                    } else {
+                        status = GameStatus.TIMEOUT_WHITE_WINS
+                        playSfx(ChessSoundEffect.GAME_OVER)
+                        persistCurrentSnapshot(snapStatus = GameStatus.TIMEOUT_WHITE_WINS, snapBlackMs = 0L)
+                        break
+                    }
                 }
             }
         }
     }
 
-    // Tah soupere (AI)
+    // Tah pocitacoveho bota (pouze v rezimu VS_AUTOMAT)
     val isAiTurn = !status.isFinished &&
         playMode == PlayMode.VS_AUTOMAT &&
         liveState.sideToMove != playerSide &&
@@ -510,8 +867,8 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
         }
     }
 
-    // Zapis ELO a vysledku proti konkretnimu botovi po skonceni partie
-    LaunchedEffect(status, eloSettledForGame) {
+    // Zapis ELO po skonceni partie proti botovi
+    LaunchedEffect(status, eloSettledForGame, playMode) {
         val prof = playerProfile
         if (status.isFinished &&
             !eloSettledForGame &&
@@ -541,6 +898,40 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
         }
     }
 
+    // Zapis ELO po skonceni zive online 1v1 partie
+    LaunchedEffect(status, playMode, activeOnlineRoom?.gameNumber) {
+        val prof = playerProfile
+        val room = activeOnlineRoom
+        if (playMode == PlayMode.ONLINE_TABLE &&
+            room != null &&
+            status.isFinished &&
+            moves.size >= 2 &&
+            settledOnlineGameNumber != room.gameNumber &&
+            prof != null
+        ) {
+            settledOnlineGameNumber = room.gameNumber
+            val oppElo = if (playerSide == PieceColor.WHITE) room.blackElo else room.whiteElo
+            val oppNick = if (playerSide == PieceColor.WHITE) room.blackNick else room.whiteNick
+            val score = when (status.winner) {
+                playerSide -> 1.0
+                null -> 0.5
+                else -> 0.0
+            }
+            val beforeElo = prof.elo
+            val updatedProfile = ChessOnlineRepository.syncOnlinePvpResult(
+                currentProfile = prof,
+                rawSecret = savedSecret,
+                opponentElo = oppElo.takeIf { it > 0 } ?: 1200,
+                score = score
+            )
+            playerProfile = updatedProfile
+            kvStore.putString("online_profile", storageJson.encodeToString(updatedProfile))
+            val diff = updatedProfile.elo - beforeElo
+            val sign = if (diff >= 0) "+" else ""
+            lastEloChangeBanner = "Online ELO: ${updatedProfile.elo} ($sign$diff) • vs. $oppNick"
+        }
+    }
+
     fun handleBoardSquareTap(sq: Int) {
         if (status.isFinished || isBotThinking) return
         val currentMovesCount = moves.size
@@ -550,7 +941,20 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
         }
 
         val currentState = statesHistory.last()
-        if (playMode == PlayMode.VS_AUTOMAT && currentState.sideToMove != playerSide) return
+        when (playMode) {
+            PlayMode.VS_AUTOMAT -> {
+                if (currentState.sideToMove != playerSide) return
+            }
+            PlayMode.ONLINE_TABLE -> {
+                val room = activeOnlineRoom ?: return
+                if (room.stage != OnlineRoomData.STAGE_PLAYING) {
+                    statusToast = "Počkej, než ke stolu přisedne soupeř."
+                    return
+                }
+                if (currentState.sideToMove != playerSide) return
+            }
+            PlayMode.TWO_PLAYERS -> Unit
+        }
 
         val currentLegalMoves = ChessRules.generateLegalMoves(currentState)
         val tappedPiece = currentState.board[sq]
@@ -576,6 +980,7 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
     }
 
     fun requestCoachHint() {
+        if (playMode == PlayMode.ONLINE_TABLE) return
         if (status.isFinished || isBotThinking || isHintCalculating) return
         if (viewingPly < moves.size) {
             viewingPly = moves.size
@@ -604,13 +1009,51 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
         }
     }
 
+    fun handleOfferOrAcceptDrawOnline() {
+        val room = activeOnlineRoom ?: return
+        if (playMode != PlayMode.ONLINE_TABLE || room.stage != OnlineRoomData.STAGE_PLAYING || status.isFinished) return
+
+        val incomingOffer = room.drawOfferBy.isNotBlank() && room.drawOfferBy != playerSide.name
+        scope.launch {
+            if (incomingOffer) {
+                val accepted = OnlineRoomManager.acceptDraw(room)
+                if (accepted != null) {
+                    activeOnlineRoom = accepted
+                    status = GameStatus.DRAW_AGREED
+                    playSfx(ChessSoundEffect.GAME_OVER)
+                }
+            } else if (room.drawOfferBy.isBlank()) {
+                if (OnlineRoomManager.offerDraw(room.roomId, playerSide)) {
+                    activeOnlineRoom = room.copy(drawOfferBy = playerSide.name)
+                    statusToast = "Nabídka smíru odeslána soupeři"
+                }
+            }
+        }
+    }
+
+    fun handleRequestOnlineRematch() {
+        val room = activeOnlineRoom ?: return
+        if (!status.isFinished) return
+        scope.launch {
+            val ok = OnlineRoomManager.requestRematch(room.roomId, playerSide)
+            if (ok) {
+                val updated = if (playerSide == PieceColor.WHITE) {
+                    room.copy(rematchWhite = true)
+                } else {
+                    room.copy(rematchBlack = true)
+                }
+                activeOnlineRoom = updated
+                statusToast = "Výzva k odvetě odeslána"
+            }
+        }
+    }
+
     fun confirmAndResignGame() {
-        if (status.isFinished || moves.isEmpty()) return
+        if (status.isFinished) return
         val currentTurnSide = statesHistory.last().sideToMove
-        val resignedWinner = if (playMode == PlayMode.VS_AUTOMAT) {
-            playerSide.opposite
-        } else {
-            currentTurnSide.opposite
+        val resignedWinner = when (playMode) {
+            PlayMode.VS_AUTOMAT, PlayMode.ONLINE_TABLE -> playerSide.opposite
+            PlayMode.TWO_PLAYERS -> currentTurnSide.opposite
         }
         val endSt = if (resignedWinner == PieceColor.WHITE) {
             GameStatus.RESIGNED_WHITE_WINS
@@ -619,23 +1062,66 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
         }
         status = endSt
         playSfx(ChessSoundEffect.GAME_OVER)
-        persistCurrentSnapshot(snapStatus = endSt)
+
+        val room = activeOnlineRoom
+        if (playMode == PlayMode.ONLINE_TABLE && room != null) {
+            val snapW = whiteTimeMs
+            val snapB = blackTimeMs
+            scope.launch {
+                val closed = OnlineRoomManager.finishByStatus(room, endSt, snapW, snapB)
+                if (closed != null) {
+                    activeOnlineRoom = closed
+                }
+            }
+        } else {
+            persistCurrentSnapshot(snapStatus = endSt)
+        }
     }
 
     val topSide = if (boardFlipped) PieceColor.WHITE else PieceColor.BLACK
     val bottomSide = topSide.opposite
 
     fun sideLabel(color: PieceColor): String {
-        return if (playMode == PlayMode.VS_AUTOMAT) {
-            if (color == playerSide) {
-                playerProfile?.let { "${it.nick} • ${it.elo} ELO" } ?: "Hráč (${color.titleCz})"
-            } else {
-                "${difficulty.titleCz} • ${difficulty.approxElo} ELO"
+        return when (playMode) {
+            PlayMode.VS_AUTOMAT -> {
+                if (color == playerSide) {
+                    playerProfile?.let { "${it.nick} • ${it.elo} ELO" } ?: "Hráč (${color.titleCz})"
+                } else {
+                    "${difficulty.titleCz} • ${difficulty.approxElo} ELO"
+                }
             }
-        } else {
-            "${color.titleCz} hráč"
+            PlayMode.ONLINE_TABLE -> {
+                val room = activeOnlineRoom
+                if (room == null) {
+                    "${color.titleCz} hráč"
+                } else if (color == PieceColor.WHITE) {
+                    if (room.whiteNick.isNotBlank()) "${room.whiteNick} • ${room.whiteElo} ELO" else "Čeká se na bílého…"
+                } else {
+                    if (room.blackNick.isNotBlank()) "${room.blackNick} • ${room.blackElo} ELO" else "Čeká se na černého…"
+                }
+            }
+            PlayMode.TWO_PLAYERS -> "${color.titleCz} hráč"
         }
     }
+
+    val currentRoom = activeOnlineRoom
+    val isWaitingOnlineHost = playMode == PlayMode.ONLINE_TABLE &&
+        currentRoom != null &&
+        currentRoom.stage == OnlineRoomData.STAGE_WAITING
+
+    val hasPendingDrawBanner = playMode == PlayMode.ONLINE_TABLE &&
+        currentRoom != null &&
+        currentRoom.stage == OnlineRoomData.STAGE_PLAYING &&
+        !status.isFinished &&
+        currentRoom.drawOfferBy.isNotBlank()
+
+    val myRematchRequested = currentRoom?.let {
+        if (playerSide == PieceColor.WHITE) it.rematchWhite else it.rematchBlack
+    } ?: false
+
+    val oppRematchRequested = currentRoom?.let {
+        if (playerSide == PieceColor.WHITE) it.rematchBlack else it.rematchWhite
+    } ?: false
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isWideLayout = maxWidth > 680.dp || maxWidth > maxHeight * 1.12f
@@ -651,7 +1137,7 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -661,7 +1147,7 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(32.dp)
                                     .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.primaryContainer)
                                     .border(1.dp, MaterialTheme.colorScheme.primary, CircleShape),
@@ -671,10 +1157,10 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
                                     pieceType = PieceType.KING,
                                     pieceColor = PieceColor.WHITE,
                                     pieceStyle = PieceVisualStyle.ROYAL_3D,
-                                    modifier = Modifier.size(26.dp)
+                                    modifier = Modifier.size(24.dp)
                                 )
                             }
-                            Spacer(modifier = Modifier.width(8.dp))
+                            Spacer(modifier = Modifier.width(7.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "Šachy PM",
@@ -685,7 +1171,11 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = openingName ?: engineSourceLabel,
+                                    text = if (playMode == PlayMode.ONLINE_TABLE && currentRoom != null) {
+                                        openingName?.let { "#${currentRoom.roomId} • $it" } ?: engineSourceLabel
+                                    } else {
+                                        openingName ?: engineSourceLabel
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary,
                                     softWrap = false,
@@ -697,13 +1187,13 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
 
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            horizontalArrangement = Arrangement.spacedBy(1.dp)
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(9.dp),
                                 color = MaterialTheme.colorScheme.primaryContainer,
                                 modifier = Modifier
-                                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f), RoundedCornerShape(9.dp))
                                     .clickable {
                                         val nextStyle = if (pieceStyle == PieceVisualStyle.ROYAL_3D) {
                                             PieceVisualStyle.CLASSIC_2D
@@ -721,38 +1211,56 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
                                     fontSize = 11.sp,
                                     softWrap = false,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                )
+                            }
+
+                            IconButton(
+                                onClick = ::openOnlineFlow,
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Public,
+                                    contentDescription = "Online salon",
+                                    tint = if (playMode == PlayMode.ONLINE_TABLE) {
+                                        Color(0xFF10B981)
+                                    } else {
+                                        LocalContentColor.current
+                                    },
+                                    modifier = Modifier.size(21.dp)
                                 )
                             }
 
                             IconButton(
                                 onClick = { showNewGameDialog = true },
-                                modifier = Modifier.size(40.dp)
+                                modifier = Modifier.size(36.dp)
                             ) {
-                                Icon(Icons.Default.Tune, contentDescription = "Nastavení partie", modifier = Modifier.size(22.dp))
+                                Icon(Icons.Default.Tune, contentDescription = "Nastavení partie", modifier = Modifier.size(21.dp))
                             }
+
                             IconButton(
                                 onClick = { showAccountDialog = true },
-                                modifier = Modifier.size(40.dp)
+                                modifier = Modifier.size(36.dp)
                             ) {
                                 Icon(
                                     imageVector = if (playerProfile != null) Icons.Default.EmojiEvents else Icons.Default.Person,
                                     contentDescription = "Online ELO žebříček",
                                     tint = if (playerProfile != null) MaterialTheme.colorScheme.primary else LocalContentColor.current,
-                                    modifier = Modifier.size(22.dp)
+                                    modifier = Modifier.size(21.dp)
                                 )
                             }
+
                             IconButton(
                                 onClick = {
                                     soundEnabled = !soundEnabled
                                     kvStore.putString("sound_on", if (soundEnabled) "1" else "0")
                                 },
-                                modifier = Modifier.size(40.dp)
+                                modifier = Modifier.size(36.dp)
                             ) {
                                 Icon(
                                     imageVector = if (soundEnabled) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
                                     contentDescription = "Zvuk",
-                                    modifier = Modifier.size(22.dp)
+                                    modifier = Modifier.size(21.dp)
                                 )
                             }
                         }
@@ -782,7 +1290,7 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
                     color = MaterialTheme.colorScheme.primaryContainer,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                        .padding(horizontal = 10.dp, vertical = 3.dp)
                         .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f), RoundedCornerShape(10.dp)),
                     shape = RoundedCornerShape(10.dp)
                 ) {
@@ -811,7 +1319,7 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
                             .fillMaxHeight(),
                         contentAlignment = Alignment.Center
                     ) {
-                        val evalWidth = if (showEvalBar) 32.dp else 0.dp
+                        val evalWidth = if (effectiveShowEvalBar) 32.dp else 0.dp
                         val availW = (maxWidth - evalWidth - 8.dp).coerceAtLeast(180.dp)
                         val boardSide = minOf(availW, maxHeight).coerceAtLeast(180.dp)
 
@@ -819,7 +1327,7 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            if (showEvalBar) {
+                            if (effectiveShowEvalBar) {
                                 EvaluationBar(
                                     evalWhiteCp = evalWhiteCp,
                                     mateWhite = mateWhite,
@@ -838,7 +1346,7 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
                                 selectedSquare = selectedSquare,
                                 legalTargetsForSelected = legalTargetsForSelected,
                                 lastMove = displayedLastMove,
-                                hintMove = if (isViewingHistory) null else hintMove,
+                                hintMove = if (isViewingHistory || playMode == PlayMode.ONLINE_TABLE) null else hintMove,
                                 onSquareTap = ::handleBoardSquareTap,
                                 modifier = Modifier.size(boardSide)
                             )
@@ -851,11 +1359,41 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
                             .fillMaxHeight(),
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
+                        if (isWaitingOnlineHost && currentRoom != null) {
+                            OnlineWaitingBanner(
+                                room = currentRoom,
+                                myColor = playerSide,
+                                onCopyCode = {
+                                    clipboard.setText(AnnotatedString(currentRoom.roomId))
+                                    statusToast = "Kód stolu ${currentRoom.roomId} zkopírován"
+                                },
+                                onCancelRoom = {
+                                    startNewLocalGame(newMode = PlayMode.VS_AUTOMAT)
+                                    statusToast = "Čekající online stůl byl zrušen"
+                                }
+                            )
+                            Spacer(Modifier.height(4.dp))
+                        }
+
+                        if (hasPendingDrawBanner && currentRoom != null) {
+                            OnlineDrawOfferBanner(
+                                offeredByMe = currentRoom.drawOfferBy == playerSide.name,
+                                onAcceptDraw = ::handleOfferOrAcceptDrawOnline,
+                                onDeclineDraw = {
+                                    scope.launch {
+                                        OnlineRoomManager.declineDraw(currentRoom.roomId)
+                                        activeOnlineRoom = currentRoom.copy(drawOfferBy = "")
+                                    }
+                                }
+                            )
+                            Spacer(Modifier.height(4.dp))
+                        }
+
                         PlayerBannerCard(
                             title = sideLabel(topSide),
                             color = topSide,
                             pieceStyle = pieceStyle,
-                            isTurn = !status.isFinished && displayedState.sideToMove == topSide,
+                            isTurn = !status.isFinished && displayedState.sideToMove == topSide && !isWaitingOnlineHost,
                             isThinking = isBotThinking && liveState.sideToMove == topSide,
                             hasClock = timePreset.hasClock,
                             clockMs = if (topSide == PieceColor.WHITE) whiteTimeMs else blackTimeMs,
@@ -865,13 +1403,23 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
 
                         GameStatusAndMovesPanel(
                             status = status,
+                            playMode = playMode,
                             moves = moves,
                             viewingPly = viewingPly,
                             principalVariationCz = principalVariationCz,
                             engineSourceLabel = engineSourceLabel,
                             lastEloBanner = lastEloChangeBanner,
+                            myRematchRequested = myRematchRequested,
+                            oppRematchRequested = oppRematchRequested,
                             onSelectPly = { viewingPly = it },
-                            onNewGameClick = { showNewGameDialog = true },
+                            onNewGameClick = {
+                                if (playMode == PlayMode.ONLINE_TABLE) {
+                                    openOnlineFlow()
+                                } else {
+                                    showNewGameDialog = true
+                                }
+                            },
+                            onRematchClick = ::handleRequestOnlineRematch,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth()
@@ -882,7 +1430,7 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
                             title = sideLabel(bottomSide),
                             color = bottomSide,
                             pieceStyle = pieceStyle,
-                            isTurn = !status.isFinished && displayedState.sideToMove == bottomSide,
+                            isTurn = !status.isFinished && displayedState.sideToMove == bottomSide && !isWaitingOnlineHost,
                             isThinking = isBotThinking && liveState.sideToMove == bottomSide,
                             hasClock = timePreset.hasClock,
                             clockMs = if (bottomSide == PieceColor.WHITE) whiteTimeMs else blackTimeMs,
@@ -893,11 +1441,33 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
                         Spacer(modifier = Modifier.height(6.dp))
 
                         RoyalActionToolbarRow(
-                            canHint = !status.isFinished && !isBotThinking && !isHintCalculating,
+                            isOnlineMode = playMode == PlayMode.ONLINE_TABLE,
+                            canHint = playMode != PlayMode.ONLINE_TABLE && !status.isFinished && !isBotThinking && !isHintCalculating,
                             isHintLoading = isHintCalculating,
-                            canResign = !status.isFinished && moves.isNotEmpty(),
-                            onNewGame = { showNewGameDialog = true },
-                            onHint = ::requestCoachHint,
+                            canOfferDraw = playMode == PlayMode.ONLINE_TABLE &&
+                                currentRoom?.stage == OnlineRoomData.STAGE_PLAYING &&
+                                !status.isFinished &&
+                                moves.size >= 2 &&
+                                currentRoom.drawOfferBy != playerSide.name,
+                            incomingDrawOffer = currentRoom?.drawOfferBy?.let { it.isNotBlank() && it != playerSide.name } ?: false,
+                            canResign = !status.isFinished && (
+                                (playMode == PlayMode.ONLINE_TABLE && currentRoom?.stage == OnlineRoomData.STAGE_PLAYING) ||
+                                    (playMode != PlayMode.ONLINE_TABLE && moves.isNotEmpty())
+                                ),
+                            onPrimaryLeft = {
+                                if (playMode == PlayMode.ONLINE_TABLE) {
+                                    openOnlineFlow()
+                                } else {
+                                    showNewGameDialog = true
+                                }
+                            },
+                            onHintOrDraw = {
+                                if (playMode == PlayMode.ONLINE_TABLE) {
+                                    handleOfferOrAcceptDrawOnline()
+                                } else {
+                                    requestCoachHint()
+                                }
+                            },
                             onFlip = { manualFlip = !manualFlip },
                             onResign = { showResignConfirmDialog = true }
                         )
@@ -911,11 +1481,41 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
+                    if (isWaitingOnlineHost && currentRoom != null) {
+                        OnlineWaitingBanner(
+                            room = currentRoom,
+                            myColor = playerSide,
+                            onCopyCode = {
+                                clipboard.setText(AnnotatedString(currentRoom.roomId))
+                                statusToast = "Kód stolu ${currentRoom.roomId} zkopírován"
+                            },
+                            onCancelRoom = {
+                                startNewLocalGame(newMode = PlayMode.VS_AUTOMAT)
+                                statusToast = "Čekající online stůl byl zrušen"
+                            }
+                        )
+                        Spacer(Modifier.height(3.dp))
+                    }
+
+                    if (hasPendingDrawBanner && currentRoom != null) {
+                        OnlineDrawOfferBanner(
+                            offeredByMe = currentRoom.drawOfferBy == playerSide.name,
+                            onAcceptDraw = ::handleOfferOrAcceptDrawOnline,
+                            onDeclineDraw = {
+                                scope.launch {
+                                    OnlineRoomManager.declineDraw(currentRoom.roomId)
+                                    activeOnlineRoom = currentRoom.copy(drawOfferBy = "")
+                                }
+                            }
+                        )
+                        Spacer(Modifier.height(3.dp))
+                    }
+
                     PlayerBannerCard(
                         title = sideLabel(topSide),
                         color = topSide,
                         pieceStyle = pieceStyle,
-                        isTurn = !status.isFinished && displayedState.sideToMove == topSide,
+                        isTurn = !status.isFinished && displayedState.sideToMove == topSide && !isWaitingOnlineHost,
                         isThinking = isBotThinking && liveState.sideToMove == topSide,
                         hasClock = timePreset.hasClock,
                         clockMs = if (topSide == PieceColor.WHITE) whiteTimeMs else blackTimeMs,
@@ -930,7 +1530,7 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
                             .padding(vertical = 4.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        val evalW = if (showEvalBar) 30.dp else 0.dp
+                        val evalW = if (effectiveShowEvalBar) 30.dp else 0.dp
                         val maxBoardW = (maxWidth - evalW - 6.dp).coerceAtLeast(160.dp)
                         val boardSide = minOf(maxBoardW, maxHeight).coerceAtLeast(160.dp)
 
@@ -938,7 +1538,7 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            if (showEvalBar) {
+                            if (effectiveShowEvalBar) {
                                 EvaluationBar(
                                     evalWhiteCp = evalWhiteCp,
                                     mateWhite = mateWhite,
@@ -957,7 +1557,7 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
                                 selectedSquare = selectedSquare,
                                 legalTargetsForSelected = legalTargetsForSelected,
                                 lastMove = displayedLastMove,
-                                hintMove = if (isViewingHistory) null else hintMove,
+                                hintMove = if (isViewingHistory || playMode == PlayMode.ONLINE_TABLE) null else hintMove,
                                 onSquareTap = ::handleBoardSquareTap,
                                 modifier = Modifier.size(boardSide)
                             )
@@ -968,7 +1568,7 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
                         title = sideLabel(bottomSide),
                         color = bottomSide,
                         pieceStyle = pieceStyle,
-                        isTurn = !status.isFinished && displayedState.sideToMove == bottomSide,
+                        isTurn = !status.isFinished && displayedState.sideToMove == bottomSide && !isWaitingOnlineHost,
                         isThinking = isBotThinking && liveState.sideToMove == bottomSide,
                         hasClock = timePreset.hasClock,
                         clockMs = if (bottomSide == PieceColor.WHITE) whiteTimeMs else blackTimeMs,
@@ -978,20 +1578,52 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
 
                     CompactMoveStripAndStatus(
                         status = status,
+                        playMode = playMode,
                         moves = moves,
                         viewingPly = viewingPly,
                         principalVariationCz = principalVariationCz,
                         lastEloBanner = lastEloChangeBanner,
+                        myRematchRequested = myRematchRequested,
+                        oppRematchRequested = oppRematchRequested,
                         onSelectPly = { viewingPly = it },
-                        onNewGameClick = { showNewGameDialog = true }
+                        onNewGameClick = {
+                            if (playMode == PlayMode.ONLINE_TABLE) {
+                                openOnlineFlow()
+                            } else {
+                                showNewGameDialog = true
+                            }
+                        },
+                        onRematchClick = ::handleRequestOnlineRematch
                     )
 
                     RoyalActionToolbarRow(
-                        canHint = !status.isFinished && !isBotThinking && !isHintCalculating,
+                        isOnlineMode = playMode == PlayMode.ONLINE_TABLE,
+                        canHint = playMode != PlayMode.ONLINE_TABLE && !status.isFinished && !isBotThinking && !isHintCalculating,
                         isHintLoading = isHintCalculating,
-                        canResign = !status.isFinished && moves.isNotEmpty(),
-                        onNewGame = { showNewGameDialog = true },
-                        onHint = ::requestCoachHint,
+                        canOfferDraw = playMode == PlayMode.ONLINE_TABLE &&
+                            currentRoom?.stage == OnlineRoomData.STAGE_PLAYING &&
+                            !status.isFinished &&
+                            moves.size >= 2 &&
+                            currentRoom.drawOfferBy != playerSide.name,
+                        incomingDrawOffer = currentRoom?.drawOfferBy?.let { it.isNotBlank() && it != playerSide.name } ?: false,
+                        canResign = !status.isFinished && (
+                            (playMode == PlayMode.ONLINE_TABLE && currentRoom?.stage == OnlineRoomData.STAGE_PLAYING) ||
+                                (playMode != PlayMode.ONLINE_TABLE && moves.isNotEmpty())
+                            ),
+                        onPrimaryLeft = {
+                            if (playMode == PlayMode.ONLINE_TABLE) {
+                                openOnlineFlow()
+                            } else {
+                                showNewGameDialog = true
+                            }
+                        },
+                        onHintOrDraw = {
+                            if (playMode == PlayMode.ONLINE_TABLE) {
+                                handleOfferOrAcceptDrawOnline()
+                            } else {
+                                requestCoachHint()
+                            }
+                        },
                         onFlip = { manualFlip = !manualFlip },
                         onResign = { showResignConfirmDialog = true }
                     )
@@ -1009,6 +1641,38 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
         }
     }
 
+    // Potvrzeni opusteni rozehraneho online stolu
+    if (showLeaveOnlineConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showLeaveOnlineConfirmDialog = false },
+            title = { Text("Opustit rozehraný online stůl?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Partie u online stolu právě probíhá. Pokud stůl opustíš, bude partie ukončena kontumační výhrou soupeře.",
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showLeaveOnlineConfirmDialog = false
+                        startNewLocalGame(newMode = PlayMode.VS_AUTOMAT)
+                        statusToast = "Online stůl byl opuštěn"
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Opustit a vzdát")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLeaveOnlineConfirmDialog = false }) {
+                    Text("Zůstat u stolu")
+                }
+            }
+        )
+    }
+
+    // Potvrzeni vzdani partie
     if (showResignConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showResignConfirmDialog = false },
@@ -1087,13 +1751,14 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
 
     if (showNewGameDialog) {
         NewGameSettingsDialog(
-            initialMode = playMode,
+            initialMode = if (playMode == PlayMode.ONLINE_TABLE) PlayMode.VS_AUTOMAT else playMode,
             initialSide = playerSide,
             initialDifficulty = difficulty,
             initialTimePreset = timePreset,
             currentPalette = boardPalette,
             currentPieceStyle = pieceStyle,
             showEvalBar = showEvalBar,
+            isRegisteredPlayer = playerProfile != null,
             onPaletteChange = {
                 boardPalette = it
                 kvStore.putString("palette_v2", it.name)
@@ -1106,23 +1771,62 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
                 showEvalBar = it
                 kvStore.putString("eval_bar", if (it) "1" else "0")
             },
-            onStartGame = { mode, sideChoice, diff, clockPreset ->
+            onStartLocalGame = { mode, sideChoice, diff, clockPreset ->
                 showNewGameDialog = false
-                startNewGame(
+                startNewLocalGame(
                     newMode = mode,
                     chosenSide = sideChoice,
                     newDifficulty = diff,
                     newTimePreset = clockPreset
                 )
             },
+            onOpenOnlineSalon = {
+                showNewGameDialog = false
+                openOnlineFlow()
+            },
             onDismiss = { showNewGameDialog = false }
         )
     }
 
+    // Povinna registracni brana pred vstupem do Online salonu
+    if (showOnlineAuthGateDialog) {
+        OnlineRegistrationRequiredDialog(
+            credentialBridge = credentialBridge,
+            onAuthenticated = { prof, rawPin ->
+                playerProfile = prof
+                savedSecret = rawPin
+                kvStore.putString("online_profile", storageJson.encodeToString(prof))
+                kvStore.putString("online_secret", rawPin)
+                showOnlineAuthGateDialog = false
+                showOnlineSalonDialog = true
+                statusToast = "Přihlášen účet ${prof.nick} (${prof.elo} ELO)"
+            },
+            onDismiss = { showOnlineAuthGateDialog = false }
+        )
+    }
+
+    // Samotny Online salon (garantovane pouze pro prihlaseneho hrace)
+    val loggedInForSalon = playerProfile
+    if (showOnlineSalonDialog && loggedInForSalon != null) {
+        OnlineSalonDialog(
+            currentProfile = loggedInForSalon,
+            defaultTimePreset = timePreset,
+            onRoomEntered = { room, myColor ->
+                enterOnlineRoom(room, myColor)
+            },
+            onDismiss = { showOnlineSalonDialog = false }
+        )
+    }
+
     if (showAccountDialog) {
+        val isOnlineMatchOngoing = playMode == PlayMode.ONLINE_TABLE &&
+            activeOnlineRoom?.stage == OnlineRoomData.STAGE_PLAYING &&
+            !status.isFinished
+
         OnlineAccountAndLeaderboardDialog(
             currentProfile = playerProfile,
             credentialBridge = credentialBridge,
+            canModifySession = !isOnlineMatchOngoing,
             onProfileAuthenticated = { prof, rawPin ->
                 playerProfile = prof
                 savedSecret = rawPin
@@ -1131,6 +1835,14 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
                 statusToast = "Přihlášen účet ${prof.nick} (${prof.elo} ELO)"
             },
             onLogout = {
+                val room = activeOnlineRoom
+                val prof = playerProfile
+                if (room != null && prof != null) {
+                    val myKey = ChessOnlineRepository.toFirebaseSafeKey(prof.nick)
+                    scope.launch { OnlineRoomManager.leaveOrCloseRoom(room, myKey) }
+                    activeOnlineRoom = null
+                    playMode = PlayMode.VS_AUTOMAT
+                }
                 playerProfile = null
                 savedSecret = ""
                 kvStore.remove("online_profile")
@@ -1139,7 +1851,14 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
             },
             onDeleteAccount = {
                 val prof = playerProfile ?: return@OnlineAccountAndLeaderboardDialog
+                val room = activeOnlineRoom
                 scope.launch {
+                    if (room != null) {
+                        val myKey = ChessOnlineRepository.toFirebaseSafeKey(prof.nick)
+                        OnlineRoomManager.leaveOrCloseRoom(room, myKey)
+                        activeOnlineRoom = null
+                        playMode = PlayMode.VS_AUTOMAT
+                    }
                     val deleted = ChessOnlineRepository.deleteAccount(prof.nick, savedSecret)
                     playerProfile = null
                     savedSecret = ""
@@ -1302,12 +2021,16 @@ private fun PlayerBannerCard(
 @Composable
 private fun CompactMoveStripAndStatus(
     status: GameStatus,
+    playMode: PlayMode,
     moves: List<MoveRecord>,
     viewingPly: Int,
     principalVariationCz: String,
     lastEloBanner: String?,
+    myRematchRequested: Boolean,
+    oppRematchRequested: Boolean,
     onSelectPly: (Int) -> Unit,
-    onNewGameClick: () -> Unit
+    onNewGameClick: () -> Unit,
+    onRematchClick: () -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -1336,13 +2059,38 @@ private fun CompactMoveStripAndStatus(
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                         Text(
-                            text = lastEloBanner ?: status.subtitleCz,
+                            text = when {
+                                playMode == PlayMode.ONLINE_TABLE && oppRematchRequested && !myRematchRequested ->
+                                    "Soupeř tě vyzývá k odvetě!"
+                                playMode == PlayMode.ONLINE_TABLE && myRematchRequested ->
+                                    "Čekám na potvrzení odvety soupeřem…"
+                                else -> lastEloBanner ?: status.subtitleCz
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
-                    Button(onClick = onNewGameClick) {
-                        Text("Nová partie")
+
+                    if (playMode == PlayMode.ONLINE_TABLE) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Button(
+                                onClick = onRematchClick,
+                                enabled = !myRematchRequested,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(if (oppRematchRequested) "Přijmout odvetu" else "Odveta", fontSize = 11.sp)
+                            }
+                            OutlinedButton(
+                                onClick = onNewGameClick,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text("Salon", fontSize = 11.sp)
+                            }
+                        }
+                    } else {
+                        Button(onClick = onNewGameClick) {
+                            Text("Nová partie")
+                        }
                     }
                 }
             }
@@ -1383,7 +2131,11 @@ private fun CompactMoveStripAndStatus(
                 ) {
                     if (moves.isEmpty()) {
                         Text(
-                            text = if (principalVariationCz.isNotBlank()) "Rádce: $principalVariationCz" else "Dotkni se figury a zahaj královskou partii",
+                            text = when {
+                                playMode == PlayMode.ONLINE_TABLE -> "Živý online stůl • hraje se bez nápovědy"
+                                principalVariationCz.isNotBlank() -> "Rádce: $principalVariationCz"
+                                else -> "Dotkni se figury a zahaj královskou partii"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             softWrap = false,
@@ -1428,13 +2180,17 @@ private fun CompactMoveStripAndStatus(
 @Composable
 private fun GameStatusAndMovesPanel(
     status: GameStatus,
+    playMode: PlayMode,
     moves: List<MoveRecord>,
     viewingPly: Int,
     principalVariationCz: String,
     engineSourceLabel: String,
     lastEloBanner: String?,
+    myRematchRequested: Boolean,
+    oppRematchRequested: Boolean,
     onSelectPly: (Int) -> Unit,
     onNewGameClick: () -> Unit,
+    onRematchClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -1461,7 +2217,13 @@ private fun GameStatusAndMovesPanel(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = lastEloBanner ?: (principalVariationCz.takeIf { it.isNotBlank() }?.let { "Hlavní varianta: $it" } ?: engineSourceLabel),
+                        text = when {
+                            playMode == PlayMode.ONLINE_TABLE && status.isFinished && oppRematchRequested && !myRematchRequested ->
+                                "Soupeř tě vyzývá k odvetě!"
+                            playMode == PlayMode.ONLINE_TABLE && status.isFinished && myRematchRequested ->
+                                "Čekám na potvrzení odvety soupeřem…"
+                            else -> lastEloBanner ?: (principalVariationCz.takeIf { it.isNotBlank() && playMode != PlayMode.ONLINE_TABLE }?.let { "Hlavní varianta: $it" } ?: engineSourceLabel)
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -1469,8 +2231,22 @@ private fun GameStatusAndMovesPanel(
                     )
                 }
                 if (status.isFinished) {
-                    Button(onClick = onNewGameClick) {
-                        Text("Nová partie")
+                    if (playMode == PlayMode.ONLINE_TABLE) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Button(
+                                onClick = onRematchClick,
+                                enabled = !myRematchRequested
+                            ) {
+                                Text(if (oppRematchRequested) "Přijmout" else "Odveta")
+                            }
+                            OutlinedButton(onClick = onNewGameClick) {
+                                Text("Salon")
+                            }
+                        }
+                    } else {
+                        Button(onClick = onNewGameClick) {
+                            Text("Nová partie")
+                        }
                     }
                 }
             }
@@ -1558,11 +2334,14 @@ private fun GameStatusAndMovesPanel(
 
 @Composable
 private fun RoyalActionToolbarRow(
+    isOnlineMode: Boolean,
     canHint: Boolean,
     isHintLoading: Boolean,
+    canOfferDraw: Boolean,
+    incomingDrawOffer: Boolean,
     canResign: Boolean,
-    onNewGame: () -> Unit,
-    onHint: () -> Unit,
+    onPrimaryLeft: () -> Unit,
+    onHintOrDraw: () -> Unit,
     onFlip: () -> Unit,
     onResign: () -> Unit
 ) {
@@ -1571,7 +2350,7 @@ private fun RoyalActionToolbarRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         FilledTonalButton(
-            onClick = onNewGame,
+            onClick = onPrimaryLeft,
             shape = RoundedCornerShape(14.dp),
             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
             modifier = Modifier
@@ -1582,10 +2361,14 @@ private fun RoyalActionToolbarRow(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(
+                    imageVector = if (isOnlineMode) Icons.Default.Public else Icons.Default.Refresh,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "Nová",
+                    text = if (isOnlineMode) "Salon" else "Nová",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     softWrap = false,
@@ -1595,8 +2378,8 @@ private fun RoyalActionToolbarRow(
         }
 
         Button(
-            onClick = onHint,
-            enabled = canHint,
+            onClick = onHintOrDraw,
+            enabled = if (isOnlineMode) canOfferDraw else canHint,
             shape = RoundedCornerShape(14.dp),
             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
             modifier = Modifier
@@ -1607,18 +2390,26 @@ private fun RoyalActionToolbarRow(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                if (isHintLoading) {
+                if (!isOnlineMode && isHintLoading) {
                     CircularProgressIndicator(
                         strokeWidth = 2.dp,
                         color = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(18.dp)
                     )
                 } else {
-                    Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(
+                        imageVector = if (isOnlineMode) Icons.Default.Handshake else Icons.Default.AutoAwesome,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "Rádce",
+                    text = when {
+                        isOnlineMode && incomingDrawOffer -> "Přijmout"
+                        isOnlineMode -> "Smír"
+                        else -> "Rádce"
+                    },
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     softWrap = false,
@@ -1687,10 +2478,12 @@ private fun NewGameSettingsDialog(
     currentPalette: BoardPalette,
     currentPieceStyle: PieceVisualStyle,
     showEvalBar: Boolean,
+    isRegisteredPlayer: Boolean,
     onPaletteChange: (BoardPalette) -> Unit,
     onPieceStyleChange: (PieceVisualStyle) -> Unit,
     onEvalBarToggle: (Boolean) -> Unit,
-    onStartGame: (PlayMode, PieceColor, BotDifficulty, TimeControlPreset) -> Unit,
+    onStartLocalGame: (PlayMode, PieceColor, BotDifficulty, TimeControlPreset) -> Unit,
+    onOpenOnlineSalon: () -> Unit,
     onDismiss: () -> Unit
 ) {
     var mode by remember { mutableStateOf(initialMode) }
@@ -1736,7 +2529,10 @@ private fun NewGameSettingsDialog(
                 HorizontalDivider()
 
                 Text("Herní režim:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     for (pm in PlayMode.entries) {
                         FilterChip(
                             selected = mode == pm,
@@ -1746,70 +2542,99 @@ private fun NewGameSettingsDialog(
                     }
                 }
 
-                if (mode == PlayMode.VS_AUTOMAT) {
-                    Text("Tvoje barva figur:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = sideOption == 0, onClick = { sideOption = 0 }, label = { Text("Bílý") })
-                        FilterChip(selected = sideOption == 1, onClick = { sideOption = 1 }, label = { Text("Černý") })
-                        FilterChip(selected = sideOption == 2, onClick = { sideOption = 2 }, label = { Text("Náhodně") })
+                if (mode == PlayMode.ONLINE_TABLE) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Živá hra u online stolu",
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = if (isRegisteredPlayer) {
+                                    "V Online salonu můžeš založit veřejný nebo soukromý stůl s kódem, případně přisednout k čekajícímu soupeři."
+                                } else {
+                                    "Online hra proti živým hráčům je přístupná pouze registrovaným hráčům. Po klepnutí na pokračovat se přihlásíš nebo si vytvoříš účet."
+                                },
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
                     }
+                } else {
+                    if (mode == PlayMode.VS_AUTOMAT) {
+                        Text("Tvoje barva figur:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = sideOption == 0, onClick = { sideOption = 0 }, label = { Text("Bílý") })
+                            FilterChip(selected = sideOption == 1, onClick = { sideOption = 1 }, label = { Text("Černý") })
+                            FilterChip(selected = sideOption == 2, onClick = { sideOption = 2 }, label = { Text("Náhodně") })
+                        }
 
-                    Text("Úroveň soupeře:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (bd in BotDifficulty.entries) {
-                            val active = diff == bd
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .border(
-                                        width = if (active) 1.5.dp else 0.dp,
-                                        color = if (active) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                        shape = RoundedCornerShape(12.dp)
-                                    )
-                                    .clickable { diff = bd }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = bd.titleCz,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 13.sp
+                        Text("Úroveň soupeře:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (bd in BotDifficulty.entries) {
+                                val active = diff == bd
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .border(
+                                            width = if (active) 1.5.dp else 0.dp,
+                                            color = if (active) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                            shape = RoundedCornerShape(12.dp)
                                         )
+                                        .clickable { diff = bd }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = bd.titleCz,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp
+                                            )
+                                            Text(
+                                                text = bd.subtitleCz,
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                         Text(
-                                            text = bd.subtitleCz,
-                                            fontSize = 11.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            text = "${bd.approxElo} ELO",
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.primary
                                         )
                                     }
-                                    Text(
-                                        text = "${bd.approxElo} ELO",
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 12.sp,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
                                 }
                             }
                         }
                     }
-                }
 
-                Text("Šachové hodiny:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    for (tc in TimeControlPreset.entries) {
-                        FilterChip(
-                            selected = clock == tc,
-                            onClick = { clock = tc },
-                            label = { Text(tc.labelCz) }
-                        )
+                    Text("Šachové hodiny:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        for (tc in TimeControlPreset.entries) {
+                            FilterChip(
+                                selected = clock == tc,
+                                onClick = { clock = tc },
+                                label = { Text(tc.labelCz) }
+                            )
+                        }
                     }
                 }
 
@@ -1818,7 +2643,7 @@ private fun NewGameSettingsDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Zobrazovat sloupec převahy (Eval Bar)", fontSize = 13.sp)
+                    Text("Zobrazovat sloupec převahy (mimo online hru)", fontSize = 12.sp)
                     Switch(checked = showEvalBar, onCheckedChange = onEvalBarToggle)
                 }
             }
@@ -1826,15 +2651,19 @@ private fun NewGameSettingsDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val chosenColor = when (sideOption) {
-                        0 -> PieceColor.WHITE
-                        1 -> PieceColor.BLACK
-                        else -> if (Random.nextBoolean()) PieceColor.WHITE else PieceColor.BLACK
+                    if (mode == PlayMode.ONLINE_TABLE) {
+                        onOpenOnlineSalon()
+                    } else {
+                        val chosenColor = when (sideOption) {
+                            0 -> PieceColor.WHITE
+                            1 -> PieceColor.BLACK
+                            else -> if (Random.nextBoolean()) PieceColor.WHITE else PieceColor.BLACK
+                        }
+                        onStartLocalGame(mode, chosenColor, diff, clock)
                     }
-                    onStartGame(mode, chosenColor, diff, clock)
                 }
             ) {
-                Text("Zahájit partii")
+                Text(if (mode == PlayMode.ONLINE_TABLE) "Otevřít Online salon" else "Zahájit partii")
             }
         },
         dismissButton = {
@@ -1849,6 +2678,7 @@ private fun NewGameSettingsDialog(
 private fun OnlineAccountAndLeaderboardDialog(
     currentProfile: OnlinePlayerProfile?,
     credentialBridge: CredentialBridge,
+    canModifySession: Boolean,
     onProfileAuthenticated: (OnlinePlayerProfile, String) -> Unit,
     onLogout: () -> Unit,
     onDeleteAccount: () -> Unit,
@@ -1862,7 +2692,7 @@ private fun OnlineAccountAndLeaderboardDialog(
     var confirmDeleteStep by remember { mutableStateOf(false) }
     var leaderboard by remember { mutableStateOf<List<OnlinePlayerProfile>>(emptyList()) }
     var loadingBoard by remember { mutableStateOf(true) }
-    var selectedBotFilter by remember { mutableStateOf<BotDifficulty?>(null) }
+    var activeFilter by remember { mutableStateOf<LeaderboardTabFilter>(LeaderboardTabFilter.OverallElo) }
     var expandedNick by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(currentProfile) {
@@ -1875,25 +2705,36 @@ private fun OnlineAccountAndLeaderboardDialog(
         BotDifficulty.entries.sortedByDescending { it.approxElo }
     }
 
-    val displayedEntries = remember(leaderboard, selectedBotFilter) {
-        val bot = selectedBotFilter
-        if (bot == null) {
-            leaderboard
-        } else {
-            leaderboard
-                .filter { (it.statForDifficulty(bot)?.totalGames ?: 0) > 0 }
-                .sortedWith(
-                    compareByDescending<OnlinePlayerProfile> { it.statForDifficulty(bot)?.halfPoints ?: 0 }
-                        .thenByDescending { it.statForDifficulty(bot)?.wins ?: 0 }
-                        .thenBy { it.statForDifficulty(bot)?.losses ?: 0 }
-                        .thenByDescending { it.elo }
-                )
+    val displayedEntries = remember(leaderboard, activeFilter) {
+        when (val f = activeFilter) {
+            LeaderboardTabFilter.OverallElo -> leaderboard
+            LeaderboardTabFilter.OnlinePvp -> {
+                leaderboard
+                    .filter { it.onlineTotalGames > 0 }
+                    .sortedWith(
+                        compareByDescending<OnlinePlayerProfile> { it.onlineHalfPoints }
+                            .thenByDescending { it.onlineWins }
+                            .thenBy { it.onlineLosses }
+                            .thenByDescending { it.elo }
+                    )
+            }
+            is LeaderboardTabFilter.SpecificBot -> {
+                val bot = f.bot
+                leaderboard
+                    .filter { (it.statForDifficulty(bot)?.totalGames ?: 0) > 0 }
+                    .sortedWith(
+                        compareByDescending<OnlinePlayerProfile> { it.statForDifficulty(bot)?.halfPoints ?: 0 }
+                            .thenByDescending { it.statForDifficulty(bot)?.wins ?: 0 }
+                            .thenBy { it.statForDifficulty(bot)?.losses ?: 0 }
+                            .thenByDescending { it.elo }
+                    )
+            }
         }
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Šachy PM • Žebříček & umístění", fontWeight = FontWeight.ExtraBold) },
+        title = { Text("Šachy PM • Žebříček & účet", fontWeight = FontWeight.ExtraBold) },
         text = {
             Column(
                 modifier = Modifier
@@ -1903,7 +2744,7 @@ private fun OnlineAccountAndLeaderboardDialog(
             ) {
                 if (currentProfile == null) {
                     Text(
-                        text = "Přihlas se přezdívkou a PINem pro ukládání ELO i výsledků proti jednotlivým úrovním soupeřů.",
+                        text = "Přihlas se přezdívkou a PINem pro odemčení Online stolů a zápis ELO i výsledků do tabulky.",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -2014,53 +2855,61 @@ private fun OnlineAccountAndLeaderboardDialog(
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             Text(
-                                text = "Celkem: ${currentProfile.wins}V • ${currentProfile.draws}R • ${currentProfile.losses}P",
+                                text = "Boti: ${currentProfile.wins}V/${currentProfile.draws}R/${currentProfile.losses}P • Online 1v1: ${currentProfile.onlineWins}V/${currentProfile.onlineDraws}R/${currentProfile.onlineLosses}P",
                                 fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f)
                             )
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = {
-                                confirmDeleteStep = false
-                                onLogout()
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Odhlásit")
-                        }
-
-                        if (!confirmDeleteStep) {
+                    if (canModifySession) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
-                                onClick = { confirmDeleteStep = true },
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Default.DeleteForever, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Smazat účet")
-                            }
-                        } else {
-                            Button(
                                 onClick = {
                                     confirmDeleteStep = false
-                                    onDeleteAccount()
+                                    onLogout()
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("Potvrdit smazání")
+                                Text("Odhlásit")
+                            }
+
+                            if (!confirmDeleteStep) {
+                                OutlinedButton(
+                                    onClick = { confirmDeleteStep = true },
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Default.DeleteForever, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Smazat účet")
+                                }
+                            } else {
+                                Button(
+                                    onClick = {
+                                        confirmDeleteStep = false
+                                        onDeleteAccount()
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Potvrdit smazání")
+                                }
                             }
                         }
+                    } else {
+                        Text(
+                            text = "Během rozehrané online partie nelze účet odhlásit ani smazat.",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
 
                 HorizontalDivider()
 
                 Text(
-                    text = "Umístění hráčů podle síly bota:",
+                    text = "Umístění hráčů (Online 1v1 & podle síly bota):",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold
                 )
@@ -2070,14 +2919,20 @@ private fun OnlineAccountAndLeaderboardDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     FilterChip(
-                        selected = selectedBotFilter == null,
-                        onClick = { selectedBotFilter = null },
+                        selected = activeFilter == LeaderboardTabFilter.OverallElo,
+                        onClick = { activeFilter = LeaderboardTabFilter.OverallElo },
                         label = { Text("Celkově (ELO)", fontSize = 11.sp) }
                     )
+                    FilterChip(
+                        selected = activeFilter == LeaderboardTabFilter.OnlinePvp,
+                        onClick = { activeFilter = LeaderboardTabFilter.OnlinePvp },
+                        label = { Text("⚔️ Online 1v1", fontSize = 11.sp) }
+                    )
                     for (bot in botsHighToLow) {
+                        val filterObj = LeaderboardTabFilter.SpecificBot(bot)
                         FilterChip(
-                            selected = selectedBotFilter == bot,
-                            onClick = { selectedBotFilter = bot },
+                            selected = activeFilter == filterObj,
+                            onClick = { activeFilter = filterObj },
                             label = { Text("${bot.titleCz} (${bot.approxElo})", fontSize = 11.sp) }
                         )
                     }
@@ -2094,17 +2949,17 @@ private fun OnlineAccountAndLeaderboardDialog(
                     }
                 } else if (displayedEntries.isEmpty()) {
                     Text(
-                        text = if (selectedBotFilter == null) {
-                            "Žebříček je zatím prázdný nebo jsi offline."
-                        } else {
-                            "Proti úrovni ${selectedBotFilter?.titleCz} (${selectedBotFilter?.approxElo} ELO) zatím nikdo nedokončil bodovanou partii."
+                        text = when (val f = activeFilter) {
+                            LeaderboardTabFilter.OverallElo -> "Žebříček je zatím prázdný nebo jsi offline."
+                            LeaderboardTabFilter.OnlinePvp -> "V režimu Online 1v1 zatím nebyla dokončena žádná bodovaná partie."
+                            is LeaderboardTabFilter.SpecificBot -> "Proti úrovni ${f.bot.titleCz} (${f.bot.approxElo} ELO) zatím nikdo nedokončil bodovanou partii."
                         },
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
                     Text(
-                        text = "Klepnutím na hráče rozbalíš jeho bilanci proti všem úrovním botů.",
+                        text = "Klepnutím na hráče rozbalíš jeho kompletní výsledky z Online 1v1 i proti botům.",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -2113,8 +2968,8 @@ private fun OnlineAccountAndLeaderboardDialog(
                         displayedEntries.forEachIndexed { index, entry ->
                             val isMe = currentProfile?.nick?.equals(entry.nick, ignoreCase = true) == true
                             val isExpanded = expandedNick == entry.nick
-                            val activeBot = selectedBotFilter
-                            val botStat = activeBot?.let { entry.statForDifficulty(it) }
+                            val botStat = (activeFilter as? LeaderboardTabFilter.SpecificBot)?.let { entry.statForDifficulty(it.bot) }
+                            val isOnlineTab = activeFilter == LeaderboardTabFilter.OnlinePvp
                             val medalPrefix = when (index) {
                                 0 -> "🥇 1."
                                 1 -> "🥈 2."
@@ -2154,10 +3009,10 @@ private fun OnlineAccountAndLeaderboardDialog(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
-                                                text = if (botStat != null) {
-                                                    "Bilance s botem: ${botStat.wins}V / ${botStat.draws}R / ${botStat.losses}P"
-                                                } else {
-                                                    entry.bestBotAchievementLabelCz()
+                                                text = when {
+                                                    isOnlineTab -> "Online 1v1: ${entry.onlineWins}V / ${entry.onlineDraws}R / ${entry.onlineLosses}P"
+                                                    botStat != null -> "Bilance s botem: ${botStat.wins}V / ${botStat.draws}R / ${botStat.losses}P"
+                                                    else -> entry.bestBotAchievementLabelCz()
                                                 },
                                                 fontSize = 11.sp,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2170,20 +3025,19 @@ private fun OnlineAccountAndLeaderboardDialog(
 
                                         Column(horizontalAlignment = Alignment.End) {
                                             Text(
-                                                text = if (botStat != null) {
-                                                    botStat.formattedPointsCz()
-                                                } else {
-                                                    "${entry.elo} ELO"
+                                                text = when {
+                                                    isOnlineTab -> entry.formattedOnlinePointsCz()
+                                                    botStat != null -> botStat.formattedPointsCz()
+                                                    else -> "${entry.elo} ELO"
                                                 },
                                                 fontWeight = FontWeight.ExtraBold,
                                                 fontSize = 13.sp,
                                                 color = MaterialTheme.colorScheme.primary
                                             )
                                             Text(
-                                                text = if (botStat != null) {
-                                                    "${entry.elo} ELO"
-                                                } else {
-                                                    "${entry.wins}V/${entry.draws}R/${entry.losses}P"
+                                                text = when {
+                                                    isOnlineTab || botStat != null -> "${entry.elo} ELO"
+                                                    else -> "${entry.wins + entry.onlineWins}V/${entry.draws + entry.onlineDraws}R/${entry.losses + entry.onlineLosses}P"
                                                 },
                                                 fontSize = 10.sp,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -2193,9 +3047,29 @@ private fun OnlineAccountAndLeaderboardDialog(
 
                                     if (isExpanded) {
                                         HorizontalDivider(modifier = Modifier.padding(vertical = 3.dp))
-                                        if (entry.botStats.isEmpty()) {
+                                        if (entry.onlineTotalGames > 0) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "⚔️ Online 1v1 (živí soupeři)",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Text(
+                                                    text = "${entry.onlineWins}V / ${entry.onlineDraws}R / ${entry.onlineLosses}P • ${entry.formattedOnlinePointsCz()}",
+                                                    fontSize = 11.sp,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+
+                                        if (entry.botStats.isEmpty() && entry.onlineTotalGames == 0) {
                                             Text(
-                                                text = "Zatím žádné zaznamenané partie proti botům.",
+                                                text = "Zatím žádné zaznamenané bodované partie.",
                                                 fontSize = 11.sp,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )

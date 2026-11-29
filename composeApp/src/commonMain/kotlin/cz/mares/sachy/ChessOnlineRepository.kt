@@ -57,6 +57,17 @@ data class OnlinePlayerProfile(
     val totalGames: Int
         get() = wins + draws + losses
 
+    val onlineTotalGames: Int
+        get() = onlineWins + onlineDraws + onlineLosses
+
+    val onlineHalfPoints: Int
+        get() = onlineWins * 2 + onlineDraws
+
+    fun formattedOnlinePointsCz(): String {
+        val whole = onlineHalfPoints / 2
+        return if (onlineHalfPoints % 2 == 0) "$whole b." else "$whole,5 b."
+    }
+
     fun statForDifficulty(diff: BotDifficulty): BotPerformanceStat? {
         return botStats.firstOrNull { it.botKey == diff.name || it.botElo == diff.approxElo }
     }
@@ -72,6 +83,9 @@ data class OnlinePlayerProfile(
                 ?: "$bestDrawnBotElo"
             return "🤝 Remíza: $title ($bestDrawnBotElo ELO)"
         }
+        if (onlineTotalGames > 0) {
+            return "⚔️ Online 1v1: ${onlineWins}V / ${onlineDraws}R / ${onlineLosses}P"
+        }
         val highestPlayed = botStats.maxByOrNull { it.botElo }
         if (highestPlayed != null) {
             return "Nejvyšší soupeř: ${highestPlayed.botTitleCz()} (${highestPlayed.botElo} ELO)"
@@ -79,22 +93,6 @@ data class OnlinePlayerProfile(
         return "Zatím bez odehrané bodované partie"
     }
 }
-
-@Serializable
-data class OnlineChessRoom(
-    val roomId: String = "",
-    val whiteNick: String = "",
-    val whiteElo: Int = 1200,
-    val blackNick: String = "",
-    val blackElo: Int = 1200,
-    val currentFen: String = ChessGameState.INITIAL_FEN,
-    val lastMoveUci: String = "",
-    val statusKey: String = "WAITING",
-    val timePresetKey: String = TimeControlPreset.RAPID_10_0.name,
-    val whiteTimeMs: Long = 600_000L,
-    val blackTimeMs: Long = 600_000L,
-    val updatedAt: Long = 0L
-)
 
 sealed class AccountActionResult {
     data class Success(val profile: OnlinePlayerProfile, val messageCz: String) : AccountActionResult()
@@ -237,6 +235,56 @@ object ChessOnlineRepository {
         return updated
     }
 
+    suspend fun syncOnlinePvpResult(
+        currentProfile: OnlinePlayerProfile,
+        rawSecret: String,
+        opponentElo: Int,
+        score: Double
+    ): OnlinePlayerProfile {
+        val userKey = toFirebaseSafeKey(currentProfile.nick)
+        val userUrl = "$ACCOUNTS_BASE/$userKey.json"
+
+        // Nacteme nejcerstvejsi stav uctu ze serveru, abychom neprepsali paralelni statistiky
+        val remoteBase = run {
+            val getResp = platformHttpRequest(url = userUrl, method = "GET", timeoutMs = 3500)
+            if (getResp.isSuccess && getResp.body.isNotBlank() && getResp.body.trim() != "null") {
+                val obj = try {
+                    json.parseToJsonElement(getResp.body) as? JsonObject
+                } catch (_: Throwable) {
+                    null
+                }
+                obj?.let { parseProfileFromJson(it, fallbackNick = currentProfile.nick) } ?: currentProfile
+            } else {
+                currentProfile
+            }
+        }
+
+        val delta = computeEloDelta(remoteBase.elo, opponentElo.coerceAtLeast(400), score)
+        val isWin = score > 0.75
+        val isDraw = score in 0.25..0.75
+        val isLoss = score < 0.25
+
+        val updated = remoteBase.copy(
+            elo = (remoteBase.elo + delta).coerceAtLeast(400),
+            onlineWins = remoteBase.onlineWins + (if (isWin) 1 else 0),
+            onlineDraws = remoteBase.onlineDraws + (if (isDraw) 1 else 0),
+            onlineLosses = remoteBase.onlineLosses + (if (isLoss) 1 else 0),
+            updatedAt = currentTimeMillis()
+        )
+
+        if (rawSecret.isNotBlank()) {
+            val secretHash = sha256Hex("cz.mares.sachy:$userKey:${rawSecret.trim()}")
+            val payload = buildUserPayload(updated, secretHash, confirmDelete = false)
+            platformHttpRequest(
+                url = userUrl,
+                method = "PUT",
+                body = payload,
+                timeoutMs = 4500
+            )
+        }
+        return updated
+    }
+
     suspend fun deleteAccount(nick: String, rawSecret: String): Boolean {
         val cleanNick = nick.trim()
         if (cleanNick.isBlank()) return false
@@ -270,12 +318,10 @@ object ChessOnlineRepository {
             OnlinePlayerProfile(nick = cleanNick)
         }
 
-        // Krok 1: Zapis confirmDelete = true se shodnym secretHash (pro bezpecne pravidlo ve Firebase)
         val markPayload = buildUserPayload(profileForMark, effectiveHash, confirmDelete = true)
         val markResp = platformHttpRequest(url = userUrl, method = "PUT", body = markPayload, timeoutMs = 4500)
         if (!markResp.isSuccess) return false
 
-        // Krok 2: Samotne smazani uzlu uctu ze serveru
         val delResp = platformHttpRequest(url = userUrl, method = "DELETE", timeoutMs = 4500)
         return delResp.isSuccess
     }
@@ -300,7 +346,7 @@ object ChessOnlineRepository {
             list.sortedWith(
                 compareByDescending<OnlinePlayerProfile> { it.elo }
                     .thenByDescending { it.bestBeatenBotElo }
-                    .thenByDescending { it.wins }
+                    .thenByDescending { it.onlineWins + it.wins }
                     .thenBy { it.nick.lowercase() }
             ).take(limit)
         } catch (_: Throwable) {

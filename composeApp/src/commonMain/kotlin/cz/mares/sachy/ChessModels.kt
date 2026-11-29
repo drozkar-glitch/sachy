@@ -141,7 +141,9 @@ enum class GameStatus(
     TIMEOUT_BLACK_WINS(true, "Bílý překročil čas", "Černý vítězí na čas", PieceColor.BLACK, "0-1"),
     RESIGNED_WHITE_WINS(true, "Černý vzdal partii", "Bílý vítězí vzdáním soupeře", PieceColor.WHITE, "1-0"),
     RESIGNED_BLACK_WINS(true, "Bílý vzdal partii", "Černý vítězí vzdáním soupeře", PieceColor.BLACK, "0-1"),
-    DRAW_AGREED(true, "Smír dohodou", "Partie skončila remízou", null, "1/2-1/2")
+    DRAW_AGREED(true, "Smír dohodou", "Hráči se dohodli na remíze", null, "1/2-1/2"),
+    ABANDONED_WHITE_WINS(true, "Černý opustil stůl", "Bílý vítězí kontumačně", PieceColor.WHITE, "1-0"),
+    ABANDONED_BLACK_WINS(true, "Bílý opustil stůl", "Černý vítězí kontumačně", PieceColor.BLACK, "0-1")
 }
 
 @Serializable
@@ -236,7 +238,8 @@ enum class TimeControlPreset(
 
 @Serializable
 enum class PlayMode(val labelCz: String) {
-    VS_AUTOMAT("1 hráč"),
+    VS_AUTOMAT("Proti botovi"),
+    ONLINE_TABLE("Online stůl"),
     TWO_PLAYERS("2 hráči u stolu")
 }
 
