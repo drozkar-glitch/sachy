@@ -65,9 +65,48 @@ data class RoyalBoardThemeColors(
 
 fun resolveRoyalBoardColors(palette: BoardPalette, isDarkTheme: Boolean): RoyalBoardThemeColors {
     return when (palette) {
+        BoardPalette.AUTO_DEN_NOC -> {
+            if (isDarkTheme) {
+                RoyalBoardThemeColors(
+                    frameOuter = Color(0xFF0A0F1C),
+                    frameInner = Color(0xFF182338),
+                    goldLight = Color(0xFFFDE68A),
+                    goldMid = Color(0xFFD97706),
+                    goldDeep = Color(0xFF78350F),
+                    lightSquareTop = Color(0xFFE2E8F0),
+                    lightSquareBottom = Color(0xFFCBD5E1),
+                    darkSquareTop = Color(0xFF334155),
+                    darkSquareBottom = Color(0xFF1E293B),
+                    grainLight = Color(0x16334155),
+                    grainDark = Color(0x28090D16),
+                    lastMoveGlow = Color(0x4DF59E0B),
+                    lastMoveBorder = Color(0xCCFBBF24),
+                    selectedGlow = Color(0x78F59E0B),
+                    coordGold = Color(0xFFFDE68A)
+                )
+            } else {
+                RoyalBoardThemeColors(
+                    frameOuter = Color(0xFF4A2511),
+                    frameInner = Color(0xFF6E3B1E),
+                    goldLight = Color(0xFFFFF3C4),
+                    goldMid = Color(0xFFD97706),
+                    goldDeep = Color(0xFF78350F),
+                    lightSquareTop = Color(0xFFFFFCF5),
+                    lightSquareBottom = Color(0xFFF3E5C8),
+                    darkSquareTop = Color(0xFFA4663A),
+                    darkSquareBottom = Color(0xFF844D27),
+                    grainLight = Color(0x1692400E),
+                    grainDark = Color(0x223E1B08),
+                    lastMoveGlow = Color(0x55F59E0B),
+                    lastMoveBorder = Color(0xFFD97706),
+                    selectedGlow = Color(0x75FBBF24),
+                    coordGold = Color(0xFFFFFBEB)
+                )
+            }
+        }
         BoardPalette.KRALOVSKY_MAHAGON -> RoyalBoardThemeColors(
-            frameOuter = Color(0xFF2B1109),
-            frameInner = Color(0xFF4A1F12),
+            frameOuter = if (isDarkTheme) Color(0xFF2B1109) else Color(0xFF3D1A0E),
+            frameInner = if (isDarkTheme) Color(0xFF4A1F12) else Color(0xFF5E2A18),
             goldLight = Color(0xFFFDE68A),
             goldMid = Color(0xFFD97706),
             goldDeep = Color(0xFF78350F),
@@ -83,15 +122,15 @@ fun resolveRoyalBoardColors(palette: BoardPalette, isDarkTheme: Boolean): RoyalB
             coordGold = Color(0xFFFDE68A)
         )
         BoardPalette.CISARSKY_MRAMOR -> RoyalBoardThemeColors(
-            frameOuter = Color(0xFF14181F),
-            frameInner = Color(0xFF262D38),
+            frameOuter = if (isDarkTheme) Color(0xFF14181F) else Color(0xFF27303F),
+            frameInner = if (isDarkTheme) Color(0xFF262D38) else Color(0xFF3B475C),
             goldLight = Color(0xFFFEF3C7),
             goldMid = Color(0xFFD4AF37),
             goldDeep = Color(0xFF7C5E10),
             lightSquareTop = Color(0xFFF8FAFC),
             lightSquareBottom = Color(0xFFE2E8F0),
-            darkSquareTop = Color(0xFF3B4657),
-            darkSquareBottom = Color(0xFF232B38),
+            darkSquareTop = Color(0xFF475569),
+            darkSquareBottom = Color(0xFF2B3544),
             grainLight = Color(0x1864748B),
             grainDark = Color(0x280F172A),
             lastMoveGlow = Color(0x4DFBBF24),
@@ -105,8 +144,8 @@ fun resolveRoyalBoardColors(palette: BoardPalette, isDarkTheme: Boolean): RoyalB
             goldLight = Color(0xFFFDE68A),
             goldMid = Color(0xFFD97706),
             goldDeep = Color(0xFF78350F),
-            lightSquareTop = if (isDarkTheme) Color(0xFFE5EFE9) else Color(0xFFF1F5E8),
-            lightSquareBottom = if (isDarkTheme) Color(0xFFCFDFD6) else Color(0xFFDCE6CE),
+            lightSquareTop = if (isDarkTheme) Color(0xFFE5EFE9) else Color(0xFFF3F7EC),
+            lightSquareBottom = if (isDarkTheme) Color(0xFFCFDFD6) else Color(0xFFDDE8CF),
             darkSquareTop = Color(0xFF287354),
             darkSquareBottom = Color(0xFF19523A),
             grainLight = Color(0x1419523A),
@@ -180,14 +219,14 @@ fun EvaluationBar(
                 ),
                 shape = RoundedCornerShape(10.dp)
             )
-            .background(if (topIsBlack) Color(0xFFF7EFE2) else Color(0xFF111827))
+            .background(if (topIsBlack) Color(0xFFFBF6EC) else Color(0xFF172030))
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .fillMaxHeight(topFraction.coerceIn(0.02f, 0.98f))
-                    .background(if (topIsBlack) Color(0xFF111827) else Color(0xFFF7EFE2))
+                    .background(if (topIsBlack) Color(0xFF172030) else Color(0xFFFBF6EC))
             )
         }
 
@@ -270,7 +309,7 @@ fun InteractiveChessBoard(
 
     Box(
         modifier = modifier
-            .shadow(12.dp, RoundedCornerShape(18.dp))
+            .shadow(if (isDarkTheme) 12.dp else 8.dp, RoundedCornerShape(18.dp))
             .clip(RoundedCornerShape(18.dp))
     ) {
         Canvas(
@@ -484,7 +523,7 @@ fun InteractiveChessBoard(
             val shadowDepth = cell * 0.14f
             drawRect(
                 brush = Brush.verticalGradient(
-                    colors = listOf(Color(0x55000000), Color.Transparent),
+                    colors = listOf(Color(0x48000000), Color.Transparent),
                     startY = frame,
                     endY = frame + shadowDepth
                 ),
@@ -493,7 +532,7 @@ fun InteractiveChessBoard(
             )
             drawRect(
                 brush = Brush.horizontalGradient(
-                    colors = listOf(Color(0x44000000), Color.Transparent),
+                    colors = listOf(Color(0x38000000), Color.Transparent),
                     startX = frame,
                     endX = frame + shadowDepth
                 ),

@@ -240,11 +240,19 @@ enum class TimeControlPreset(
 enum class PlayMode(val labelCz: String) {
     VS_AUTOMAT("Proti botovi"),
     ONLINE_TABLE("Online stůl"),
-    TWO_PLAYERS("2 hráči u stolu")
+    TWO_PLAYERS("2 hráči")
+}
+
+@Serializable
+enum class AppThemeMode(val labelCz: String) {
+    SYSTEM("Dle systému"),
+    LIGHT("Denní"),
+    DARK("Noční")
 }
 
 @Serializable
 enum class BoardPalette(val labelCz: String) {
+    AUTO_DEN_NOC("Automaticky podle Den / Noc"),
     KRALOVSKY_MAHAGON("Královský mahagon"),
     CISARSKY_MRAMOR("Císařský mramor"),
     SMARAGD("Turnajový smaragd"),

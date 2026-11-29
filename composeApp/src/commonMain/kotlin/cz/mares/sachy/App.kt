@@ -21,14 +21,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -38,31 +42,31 @@ import kotlinx.serialization.json.Json
 import kotlin.random.Random
 
 private val RoyalLightColorScheme = lightColorScheme(
-    primary = Color(0xFF92400E),
+    primary = Color(0xFFB45309),
     onPrimary = Color(0xFFFFFBEB),
     primaryContainer = Color(0xFFFEF3C7),
     onPrimaryContainer = Color(0xFF451A03),
-    secondary = Color(0xFF57412D),
+    secondary = Color(0xFF78350F),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFF3E8D6),
-    onSecondaryContainer = Color(0xFF291B0E),
-    background = Color(0xFFF7F1E5),
+    secondaryContainer = Color(0xFFFDE68A),
+    onSecondaryContainer = Color(0xFF291504),
+    background = Color(0xFFFAF4E8),
     onBackground = Color(0xFF1F160F),
-    surface = Color(0xFFFFFBF4),
+    surface = Color(0xFFFFFCF6),
     onSurface = Color(0xFF1F160F),
     surfaceVariant = Color(0xFFEDE2CE),
     onSurfaceVariant = Color(0xFF574433),
-    outlineVariant = Color(0xFFD6C4A8)
+    outlineVariant = Color(0xFFD4C1A3)
 )
 
 private val RoyalDarkColorScheme = darkColorScheme(
     primary = Color(0xFFF59E0B),
     onPrimary = Color(0xFF231200),
-    primaryContainer = Color(0xFF3D2607),
+    primaryContainer = Color(0xFF452A08),
     onPrimaryContainer = Color(0xFFFDE68A),
     secondary = Color(0xFFD4AF37),
     onSecondary = Color(0xFF1C1404),
-    secondaryContainer = Color(0xFF1A2234),
+    secondaryContainer = Color(0xFF1E293B),
     onSecondaryContainer = Color(0xFFF8FAFC),
     background = Color(0xFF080B12),
     onBackground = Color(0xFFF8F4EC),
@@ -86,15 +90,28 @@ private sealed interface LeaderboardTabFilter {
 
 @Composable
 fun App() {
-    val isDark = isSystemInDarkTheme()
-    MaterialTheme(colorScheme = if (isDark) RoyalDarkColorScheme else RoyalLightColorScheme) {
-        val bgBrush = if (isDark) {
+    val kvStore = rememberKeyValueStore()
+    val systemDark = isSystemInDarkTheme()
+
+    var themeMode by remember {
+        val raw = kvStore.getString("theme_mode_v1", AppThemeMode.SYSTEM.name)
+        mutableStateOf(AppThemeMode.entries.firstOrNull { it.name == raw } ?: AppThemeMode.SYSTEM)
+    }
+
+    val effectiveDark = when (themeMode) {
+        AppThemeMode.SYSTEM -> systemDark
+        AppThemeMode.LIGHT -> false
+        AppThemeMode.DARK -> true
+    }
+
+    MaterialTheme(colorScheme = if (effectiveDark) RoyalDarkColorScheme else RoyalLightColorScheme) {
+        val bgBrush = if (effectiveDark) {
             Brush.verticalGradient(
                 listOf(Color(0xFF0D1322), Color(0xFF070A11), Color(0xFF0B0F1A))
             )
         } else {
             Brush.verticalGradient(
-                listOf(Color(0xFFFAF5EA), Color(0xFFF2E8D5), Color(0xFFF7F1E5))
+                listOf(Color(0xFFFCF8F0), Color(0xFFF3E8D3), Color(0xFFF8F2E4))
             )
         }
 
@@ -104,14 +121,26 @@ fun App() {
                 .background(bgBrush)
                 .windowInsetsPadding(WindowInsets.safeDrawing)
         ) {
-            ChessSalonScreen(isDarkTheme = isDark)
+            ChessSalonScreen(
+                kvStore = kvStore,
+                isDarkTheme = effectiveDark,
+                themeMode = themeMode,
+                onThemeModeChange = { newMode ->
+                    themeMode = newMode
+                    kvStore.putString("theme_mode_v1", newMode.name)
+                }
+            )
         }
     }
 }
 
 @Composable
-private fun ChessSalonScreen(isDarkTheme: Boolean) {
-    val kvStore = rememberKeyValueStore()
+private fun ChessSalonScreen(
+    kvStore: KeyValueStore,
+    isDarkTheme: Boolean,
+    themeMode: AppThemeMode,
+    onThemeModeChange: (AppThemeMode) -> Unit
+) {
     val credentialBridge = rememberCredentialBridge()
     val soundPlayer = rememberChessSoundPlayer()
     val clipboard = LocalClipboardManager.current
@@ -122,8 +151,8 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
     var soundEnabled by remember { mutableStateOf(kvStore.getString("sound_on", "1") == "1") }
     var showEvalBar by remember { mutableStateOf(kvStore.getString("eval_bar", "1") == "1") }
     var boardPalette by remember {
-        val raw = kvStore.getString("palette_v2", BoardPalette.KRALOVSKY_MAHAGON.name)
-        mutableStateOf(BoardPalette.entries.firstOrNull { it.name == raw } ?: BoardPalette.KRALOVSKY_MAHAGON)
+        val raw = kvStore.getString("palette_v3", BoardPalette.AUTO_DEN_NOC.name)
+        mutableStateOf(BoardPalette.entries.firstOrNull { it.name == raw } ?: BoardPalette.AUTO_DEN_NOC)
     }
     var pieceStyle by remember {
         val raw = kvStore.getString("piece_style_v1", PieceVisualStyle.ROYAL_3D.name)
@@ -165,7 +194,6 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
     var eloSettledForGame by remember { mutableStateOf(false) }
     var lastEloChangeBanner by remember { mutableStateOf<String?>(null) }
 
-    // Stav ziveho online stolu
     var activeOnlineRoom by remember { mutableStateOf<OnlineRoomData?>(null) }
     var settledOnlineGameNumber by remember { mutableStateOf(0) }
 
@@ -213,7 +241,6 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
         snapSource: String = engineSourceLabel,
         snapSettled: Boolean = eloSettledForGame
     ) {
-        // Zivy sitovy stul neukladame jako lokalni offline partii
         if (snapMode == PlayMode.ONLINE_TABLE) return
         try {
             val latestState = snapStates.lastOrNull() ?: ChessRules.initialState()
@@ -298,7 +325,6 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
         PlayMode.TWO_PLAYERS -> manualFlip
     }
 
-    // V online hre proti cloveku je Eval Bar behem partie skryty (ferova hra bez pocitacove napovedy)
     val effectiveShowEvalBar = showEvalBar && (playMode != PlayMode.ONLINE_TABLE || status.isFinished)
 
     val legalMovesLive = remember(liveState, moves.size, status) {
@@ -563,7 +589,7 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
         }
     }
 
-    // Ziva synchronizace online stolu (tahy, prisednuti soupere, smir, odveta, odpojeni)
+    // Ziva synchronizace online stolu
     LaunchedEffect(playMode, activeOnlineRoom?.roomId) {
         val roomId = activeOnlineRoom?.roomId
         if (playMode != PlayMode.ONLINE_TABLE || roomId.isNullOrBlank()) return@LaunchedEffect
@@ -598,7 +624,6 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
                         val prof = playerProfile
                         val myKey = prof?.let { ChessOnlineRepository.toFirebaseSafeKey(it.nick) } ?: ""
 
-                        // 1. Kontrola zahajene odvety (nove cislo hry u stejneho stolu)
                         if (remote.gameNumber > curRoom.gameNumber) {
                             val newMyColor = remote.colorForPlayerKey(myKey) ?: playerSide.opposite
                             val rebuilt = OnlineRoomManager.reconstructGameFromRoom(remote)
@@ -625,7 +650,6 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
                             playSfx(ChessSoundEffect.CASTLE)
                             statusToast = "Odveta zahájena! Hraješ za: ${newMyColor.titleCz}"
                         } else {
-                            // 2. Prechod z cekarny do zive hry
                             if (curRoom.stage == OnlineRoomData.STAGE_WAITING && remote.stage == OnlineRoomData.STAGE_PLAYING) {
                                 engineSourceLabel = "Online stůl #${remote.roomId}"
                                 localTimeWhenOppSeenChanged = currentTimeMillis()
@@ -634,7 +658,6 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
                                 statusToast = "Soupeř $oppNick přisedl ke stolu! Partie začíná."
                             }
 
-                            // 3. Prijem noveho tahu od soupere
                             val remotePlyCount = remote.movesUci.trim().split(' ').count { it.isNotBlank() }
                             if (remotePlyCount > moves.size) {
                                 val rebuilt = OnlineRoomManager.reconstructGameFromRoom(remote)
@@ -671,7 +694,6 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
 
                             activeOnlineRoom = remote
 
-                            // 4. Sledovani spojeni soupere na lokalnim case (bez chyby posunu hodin mezi telefony)
                             if (remote.stage == OnlineRoomData.STAGE_PLAYING && !status.isFinished) {
                                 val oppSeen = if (playerSide == PieceColor.WHITE) remote.blackSeenAt else remote.whiteSeenAt
                                 if (oppSeen != lastObservedOppSeenValue) {
@@ -697,7 +719,6 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
                                 }
                             }
 
-                            // 5. Spusteni odvety, pokud ji odsouhlasili oba hraci
                             if (remote.stage == OnlineRoomData.STAGE_FINISHED &&
                                 remote.rematchWhite &&
                                 remote.rematchBlack &&
@@ -739,7 +760,7 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
         }
     }
 
-    // Sachove hodiny (pro offline i zive online partie)
+    // Sachove hodiny
     LaunchedEffect(status, timePreset, liveState.sideToMove, moves.size, playMode, activeOnlineRoom?.stage) {
         if (!timePreset.hasClock || status.isFinished || moves.isEmpty()) return@LaunchedEffect
         if (playMode == PlayMode.ONLINE_TABLE && activeOnlineRoom?.stage != OnlineRoomData.STAGE_PLAYING) return@LaunchedEffect
@@ -820,7 +841,7 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
         }
     }
 
-    // Tah pocitacoveho bota (pouze v rezimu VS_AUTOMAT)
+    // Tah pocitacoveho bota
     val isAiTurn = !status.isFinished &&
         playMode == PlayMode.VS_AUTOMAT &&
         liveState.sideToMove != playerSide &&
@@ -867,7 +888,7 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
         }
     }
 
-    // Zapis ELO po skonceni partie proti botovi
+    // Zapis ELO proti botovi
     LaunchedEffect(status, eloSettledForGame, playMode) {
         val prof = playerProfile
         if (status.isFinished &&
@@ -898,7 +919,7 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
         }
     }
 
-    // Zapis ELO po skonceni zive online 1v1 partie
+    // Zapis ELO z Online 1v1
     LaunchedEffect(status, playMode, activeOnlineRoom?.gameNumber) {
         val prof = playerProfile
         val room = activeOnlineRoom
@@ -1641,7 +1662,6 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
         }
     }
 
-    // Potvrzeni opusteni rozehraneho online stolu
     if (showLeaveOnlineConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showLeaveOnlineConfirmDialog = false },
@@ -1672,7 +1692,6 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
         )
     }
 
-    // Potvrzeni vzdani partie
     if (showResignConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showResignConfirmDialog = false },
@@ -1755,13 +1774,15 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
             initialSide = playerSide,
             initialDifficulty = difficulty,
             initialTimePreset = timePreset,
+            currentThemeMode = themeMode,
             currentPalette = boardPalette,
             currentPieceStyle = pieceStyle,
             showEvalBar = showEvalBar,
             isRegisteredPlayer = playerProfile != null,
+            onThemeModeChange = onThemeModeChange,
             onPaletteChange = {
                 boardPalette = it
-                kvStore.putString("palette_v2", it.name)
+                kvStore.putString("palette_v3", it.name)
             },
             onPieceStyleChange = {
                 pieceStyle = it
@@ -1788,7 +1809,6 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
         )
     }
 
-    // Povinna registracni brana pred vstupem do Online salonu
     if (showOnlineAuthGateDialog) {
         OnlineRegistrationRequiredDialog(
             credentialBridge = credentialBridge,
@@ -1805,7 +1825,6 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
         )
     }
 
-    // Samotny Online salon (garantovane pouze pro prihlaseneho hrace)
     val loggedInForSalon = playerProfile
     if (showOnlineSalonDialog && loggedInForSalon != null) {
         OnlineSalonDialog(
@@ -1873,6 +1892,492 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
             },
             onDismiss = { showAccountDialog = false }
         )
+    }
+}
+
+@Composable
+private fun RoyalChoicePill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    leadingIcon: ImageVector? = null,
+    subtitle: String? = null,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+        },
+        modifier = modifier
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .border(
+                width = if (selected) 1.8.dp else 1.dp,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant
+                },
+                shape = RoundedCornerShape(12.dp)
+            )
+            .clickable(onClick = onClick)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 7.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                if (leadingIcon != null) {
+                    Icon(
+                        imageVector = leadingIcon,
+                        contentDescription = null,
+                        tint = if (selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text(
+                    text = label,
+                    fontSize = 12.sp,
+                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NewGameSettingsDialog(
+    initialMode: PlayMode,
+    initialSide: PieceColor,
+    initialDifficulty: BotDifficulty,
+    initialTimePreset: TimeControlPreset,
+    currentThemeMode: AppThemeMode,
+    currentPalette: BoardPalette,
+    currentPieceStyle: PieceVisualStyle,
+    showEvalBar: Boolean,
+    isRegisteredPlayer: Boolean,
+    onThemeModeChange: (AppThemeMode) -> Unit,
+    onPaletteChange: (BoardPalette) -> Unit,
+    onPieceStyleChange: (PieceVisualStyle) -> Unit,
+    onEvalBarToggle: (Boolean) -> Unit,
+    onStartLocalGame: (PlayMode, PieceColor, BotDifficulty, TimeControlPreset) -> Unit,
+    onOpenOnlineSalon: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var mode by remember { mutableStateOf(initialMode) }
+    var sideOption by remember { mutableStateOf(if (initialSide == PieceColor.WHITE) 0 else 1) }
+    var diff by remember { mutableStateOf(initialDifficulty) }
+    var clock by remember { mutableStateOf(initialTimePreset) }
+
+    val fixedPalettes = remember {
+        listOf(
+            BoardPalette.KRALOVSKY_MAHAGON to "Mahagon",
+            BoardPalette.CISARSKY_MRAMOR to "Císařský mramor",
+            BoardPalette.SMARAGD to "Smaragd",
+            BoardPalette.OBSIDIAN to "Noční obsidián"
+        )
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp,
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 480.dp)
+                .fillMaxHeight(0.88f)
+                .border(
+                    width = 1.5.dp,
+                    brush = Brush.verticalGradient(
+                        listOf(
+                            Color(0xFFFDE68A),
+                            MaterialTheme.colorScheme.primary,
+                            Color(0xFF92400E)
+                        )
+                    ),
+                    shape = RoundedCornerShape(22.dp)
+                )
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // 1. Pevna hlavicka okna
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Šachy PM • Nová partie",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = "Zavřít")
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                // 2. Prehledny posuvny obsah v mrizce (bez orezavani do stran)
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    // Vzhled Den / Noc
+                    Text(
+                        text = "Režim vzhledu (Den / Noc):",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        RoyalChoicePill(
+                            label = AppThemeMode.SYSTEM.labelCz,
+                            selected = currentThemeMode == AppThemeMode.SYSTEM,
+                            onClick = { onThemeModeChange(AppThemeMode.SYSTEM) },
+                            leadingIcon = Icons.Default.BrightnessAuto,
+                            modifier = Modifier.weight(1f)
+                        )
+                        RoyalChoicePill(
+                            label = AppThemeMode.LIGHT.labelCz,
+                            selected = currentThemeMode == AppThemeMode.LIGHT,
+                            onClick = { onThemeModeChange(AppThemeMode.LIGHT) },
+                            leadingIcon = Icons.Default.LightMode,
+                            modifier = Modifier.weight(1f)
+                        )
+                        RoyalChoicePill(
+                            label = AppThemeMode.DARK.labelCz,
+                            selected = currentThemeMode == AppThemeMode.DARK,
+                            onClick = { onThemeModeChange(AppThemeMode.DARK) },
+                            leadingIcon = Icons.Default.DarkMode,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    // Styl figur
+                    Text(
+                        text = "Styl šachových figur:",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        for (styleItem in PieceVisualStyle.entries) {
+                            RoyalChoicePill(
+                                label = styleItem.labelCz,
+                                selected = currentPieceStyle == styleItem,
+                                onClick = { onPieceStyleChange(styleItem) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    // Provedeni sachovnice (Auto Den/Noc + mrizka 2x2)
+                    Text(
+                        text = "Provedení šachovnice:",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        RoyalChoicePill(
+                            label = BoardPalette.AUTO_DEN_NOC.labelCz,
+                            selected = currentPalette == BoardPalette.AUTO_DEN_NOC,
+                            onClick = { onPaletteChange(BoardPalette.AUTO_DEN_NOC) },
+                            leadingIcon = Icons.Default.BrightnessAuto,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        for (rowPair in fixedPalettes.chunked(2)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                for ((pal, shortName) in rowPair) {
+                                    RoyalChoicePill(
+                                        label = shortName,
+                                        selected = currentPalette == pal,
+                                        onClick = { onPaletteChange(pal) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    // Herni rezim (3 rovnomerne sloupce)
+                    Text(
+                        text = "Herní režim:",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        for (pm in PlayMode.entries) {
+                            RoyalChoicePill(
+                                label = pm.labelCz,
+                                selected = mode == pm,
+                                onClick = { mode = pm },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    if (mode == PlayMode.ONLINE_TABLE) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "Živá hra u online stolu",
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 13.sp,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Text(
+                                    text = if (isRegisteredPlayer) {
+                                        "V Online salonu můžeš založit veřejný stůl, soukromý stůl s kódem nebo přisednout k čekajícímu soupeři."
+                                    } else {
+                                        "Online hra proti živým soupeřům je určena pro registrované hráče. V dalším kroku se přihlásíš nebo si vytvoříš účet."
+                                    },
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
+                    } else {
+                        if (mode == PlayMode.VS_AUTOMAT) {
+                            Text(
+                                text = "Tvoje barva figur:",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                RoyalChoicePill(
+                                    label = "Bílý",
+                                    selected = sideOption == 0,
+                                    onClick = { sideOption = 0 },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                RoyalChoicePill(
+                                    label = "Černý",
+                                    selected = sideOption == 1,
+                                    onClick = { sideOption = 1 },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                RoyalChoicePill(
+                                    label = "Náhodně",
+                                    selected = sideOption == 2,
+                                    onClick = { sideOption = 2 },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            // Uroven soupere v kompaktni mrizce 2x3 + cely popis vybraneho bota
+                            Text(
+                                text = "Úroveň soupeře:",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                for (botRow in BotDifficulty.entries.chunked(2)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        for (bd in botRow) {
+                                            RoyalChoicePill(
+                                                label = bd.titleCz,
+                                                subtitle = "${bd.approxElo} ELO",
+                                                selected = diff == bd,
+                                                onClick = { diff = bd },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .border(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                                            RoundedCornerShape(12.dp)
+                                        )
+                                ) {
+                                    Text(
+                                        text = "${diff.titleCz} (${diff.approxElo} ELO): ${diff.subtitleCz}",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        // Sachove hodiny v mrizce 3x2 (vsech 6 voleb viditelnych najednou)
+                        Text(
+                            text = "Šachové hodiny:",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (clockRow in TimeControlPreset.entries.chunked(3)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    for (tc in clockRow) {
+                                        RoyalChoicePill(
+                                            label = tc.labelCz,
+                                            selected = clock == tc,
+                                            onClick = { clock = tc },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Sloupec převahy (mimo online hru)",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Switch(checked = showEvalBar, onCheckedChange = onEvalBarToggle)
+                        }
+                    }
+                }
+
+                // 3. Pevna paticka s tlacitky oddelena linkou
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(0.9f)
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Text("Zavřít", fontWeight = FontWeight.SemiBold)
+                    }
+
+                    Button(
+                        onClick = {
+                            if (mode == PlayMode.ONLINE_TABLE) {
+                                onOpenOnlineSalon()
+                            } else {
+                                val chosenColor = when (sideOption) {
+                                    0 -> PieceColor.WHITE
+                                    1 -> PieceColor.BLACK
+                                    else -> if (Random.nextBoolean()) PieceColor.WHITE else PieceColor.BLACK
+                                }
+                                onStartLocalGame(mode, chosenColor, diff, clock)
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1.35f)
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            text = if (mode == PlayMode.ONLINE_TABLE) "Online salon" else "Zahájit partii",
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -2470,211 +2975,6 @@ private fun RoyalActionToolbarRow(
 }
 
 @Composable
-private fun NewGameSettingsDialog(
-    initialMode: PlayMode,
-    initialSide: PieceColor,
-    initialDifficulty: BotDifficulty,
-    initialTimePreset: TimeControlPreset,
-    currentPalette: BoardPalette,
-    currentPieceStyle: PieceVisualStyle,
-    showEvalBar: Boolean,
-    isRegisteredPlayer: Boolean,
-    onPaletteChange: (BoardPalette) -> Unit,
-    onPieceStyleChange: (PieceVisualStyle) -> Unit,
-    onEvalBarToggle: (Boolean) -> Unit,
-    onStartLocalGame: (PlayMode, PieceColor, BotDifficulty, TimeControlPreset) -> Unit,
-    onOpenOnlineSalon: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    var mode by remember { mutableStateOf(initialMode) }
-    var sideOption by remember { mutableStateOf(if (initialSide == PieceColor.WHITE) 0 else 1) }
-    var diff by remember { mutableStateOf(initialDifficulty) }
-    var clock by remember { mutableStateOf(initialTimePreset) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Šachy PM • Nová partie", fontWeight = FontWeight.ExtraBold) },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text("Styl šachových figur:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (styleItem in PieceVisualStyle.entries) {
-                        FilterChip(
-                            selected = currentPieceStyle == styleItem,
-                            onClick = { onPieceStyleChange(styleItem) },
-                            label = { Text(styleItem.labelCz) }
-                        )
-                    }
-                }
-
-                Text("Provedení šachovnice:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    for (pal in BoardPalette.entries) {
-                        FilterChip(
-                            selected = currentPalette == pal,
-                            onClick = { onPaletteChange(pal) },
-                            label = { Text(pal.labelCz) }
-                        )
-                    }
-                }
-
-                HorizontalDivider()
-
-                Text("Herní režim:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    for (pm in PlayMode.entries) {
-                        FilterChip(
-                            selected = mode == pm,
-                            onClick = { mode = pm },
-                            label = { Text(pm.labelCz) }
-                        )
-                    }
-                }
-
-                if (mode == PlayMode.ONLINE_TABLE) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = "Živá hra u online stolu",
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 13.sp,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Text(
-                                text = if (isRegisteredPlayer) {
-                                    "V Online salonu můžeš založit veřejný nebo soukromý stůl s kódem, případně přisednout k čekajícímu soupeři."
-                                } else {
-                                    "Online hra proti živým hráčům je přístupná pouze registrovaným hráčům. Po klepnutí na pokračovat se přihlásíš nebo si vytvoříš účet."
-                                },
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
-                    }
-                } else {
-                    if (mode == PlayMode.VS_AUTOMAT) {
-                        Text("Tvoje barva figur:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = sideOption == 0, onClick = { sideOption = 0 }, label = { Text("Bílý") })
-                            FilterChip(selected = sideOption == 1, onClick = { sideOption = 1 }, label = { Text("Černý") })
-                            FilterChip(selected = sideOption == 2, onClick = { sideOption = 2 }, label = { Text("Náhodně") })
-                        }
-
-                        Text("Úroveň soupeře:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            for (bd in BotDifficulty.entries) {
-                                val active = diff == bd
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .border(
-                                            width = if (active) 1.5.dp else 0.dp,
-                                            color = if (active) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                            shape = RoundedCornerShape(12.dp)
-                                        )
-                                        .clickable { diff = bd }
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = bd.titleCz,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 13.sp
-                                            )
-                                            Text(
-                                                text = bd.subtitleCz,
-                                                fontSize = 11.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        Text(
-                                            text = "${bd.approxElo} ELO",
-                                            fontWeight = FontWeight.ExtraBold,
-                                            fontSize = 12.sp,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    Text("Šachové hodiny:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        for (tc in TimeControlPreset.entries) {
-                            FilterChip(
-                                selected = clock == tc,
-                                onClick = { clock = tc },
-                                label = { Text(tc.labelCz) }
-                            )
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Zobrazovat sloupec převahy (mimo online hru)", fontSize = 12.sp)
-                    Switch(checked = showEvalBar, onCheckedChange = onEvalBarToggle)
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    if (mode == PlayMode.ONLINE_TABLE) {
-                        onOpenOnlineSalon()
-                    } else {
-                        val chosenColor = when (sideOption) {
-                            0 -> PieceColor.WHITE
-                            1 -> PieceColor.BLACK
-                            else -> if (Random.nextBoolean()) PieceColor.WHITE else PieceColor.BLACK
-                        }
-                        onStartLocalGame(mode, chosenColor, diff, clock)
-                    }
-                }
-            ) {
-                Text(if (mode == PlayMode.ONLINE_TABLE) "Otevřít Online salon" else "Zahájit partii")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Zavřít")
-            }
-        }
-    )
-}
-
-@Composable
 private fun OnlineAccountAndLeaderboardDialog(
     currentProfile: OnlinePlayerProfile?,
     credentialBridge: CredentialBridge,
@@ -2918,22 +3218,22 @@ private fun OnlineAccountAndLeaderboardDialog(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    FilterChip(
+                    RoyalChoicePill(
+                        label = "Celkově (ELO)",
                         selected = activeFilter == LeaderboardTabFilter.OverallElo,
-                        onClick = { activeFilter = LeaderboardTabFilter.OverallElo },
-                        label = { Text("Celkově (ELO)", fontSize = 11.sp) }
+                        onClick = { activeFilter = LeaderboardTabFilter.OverallElo }
                     )
-                    FilterChip(
+                    RoyalChoicePill(
+                        label = "⚔️ Online 1v1",
                         selected = activeFilter == LeaderboardTabFilter.OnlinePvp,
-                        onClick = { activeFilter = LeaderboardTabFilter.OnlinePvp },
-                        label = { Text("⚔️ Online 1v1", fontSize = 11.sp) }
+                        onClick = { activeFilter = LeaderboardTabFilter.OnlinePvp }
                     )
                     for (bot in botsHighToLow) {
                         val filterObj = LeaderboardTabFilter.SpecificBot(bot)
-                        FilterChip(
+                        RoyalChoicePill(
+                            label = "${bot.titleCz} (${bot.approxElo})",
                             selected = activeFilter == filterObj,
-                            onClick = { activeFilter = filterObj },
-                            label = { Text("${bot.titleCz} (${bot.approxElo})", fontSize = 11.sp) }
+                            onClick = { activeFilter = filterObj }
                         )
                     }
                 }
