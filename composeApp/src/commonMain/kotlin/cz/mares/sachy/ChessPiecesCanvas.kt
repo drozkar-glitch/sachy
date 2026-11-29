@@ -36,6 +36,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.PI
@@ -160,7 +161,12 @@ fun EvaluationBar(
 
     val topIsBlack = !flipped
     val topFraction = if (topIsBlack) (1f - animatedWhite) else animatedWhite
-    val labelText = formatEvalLabel(evalWhiteCp, mateWhite)
+    val fullLabel = formatEvalLabel(evalWhiteCp, mateWhite)
+    val compactLabel = if (fullLabel.length > 4 && '.' in fullLabel) {
+        fullLabel.substringBefore('.')
+    } else {
+        fullLabel
+    }
     val whiteAdvantage = (mateWhite != null && mateWhite > 0) || (mateWhite == null && evalWhiteCp >= 0)
 
     Box(
@@ -186,10 +192,12 @@ fun EvaluationBar(
         }
 
         Text(
-            text = labelText,
+            text = compactLabel,
             fontSize = 8.5.sp,
             fontWeight = FontWeight.ExtraBold,
+            softWrap = false,
             maxLines = 1,
+            overflow = TextOverflow.Clip,
             color = if (whiteAdvantage) Color(0xFF1E140A) else Color(0xFFFDE68A),
             modifier = Modifier
                 .align(
@@ -199,7 +207,7 @@ fun EvaluationBar(
                         Alignment.TopCenter
                     }
                 )
-                .padding(vertical = 3.dp, horizontal = 1.dp)
+                .padding(vertical = 4.dp)
         )
     }
 }
@@ -409,7 +417,6 @@ fun InteractiveChessBoard(
                         size = Size(cell, cell)
                     )
 
-                    // Jemna textura (leta dreva / zilkovani mramoru)
                     val grainColor = if (isLight) colors.grainLight else colors.grainDark
                     val seedShift = ((sq * 7 + 3) % 5) * 0.04f
                     drawLine(
@@ -427,7 +434,6 @@ fun InteractiveChessBoard(
                         cap = StrokeCap.Round
                     )
 
-                    // Zvyrazneni posledniho tahu
                     if (lastMove != null && (sq == lastMove.from || sq == lastMove.to)) {
                         drawRect(
                             color = colors.lastMoveGlow,
@@ -442,7 +448,6 @@ fun InteractiveChessBoard(
                         )
                     }
 
-                    // Zvyrazneni vybraneho pole se zlatou zari
                     if (sq == selectedSquare) {
                         drawRect(
                             brush = Brush.radialGradient(
@@ -461,7 +466,6 @@ fun InteractiveChessBoard(
                         )
                     }
 
-                    // Kral v sachu - kralovsky purpurovy alarm
                     if (sq == inCheckKingSq) {
                         drawRect(
                             brush = Brush.radialGradient(
@@ -497,7 +501,7 @@ fun InteractiveChessBoard(
                 size = Size(shadowDepth, playSize)
             )
 
-            // 3. Vykresleni samotnych figur (od horni rady dolu pro spravny 3D prekryv!)
+            // 3. Vykresleni samotnych figur
             for (row in 0..7) {
                 for (col in 0..7) {
                     val file = if (flipped) 7 - col else col
@@ -526,7 +530,6 @@ fun InteractiveChessBoard(
                         }
                     }
 
-                    // Indikatory legalnich cilovych poli (3D drahokam / zlaty prstenec)
                     val legalMoveHere = legalMap[sq]
                     if (legalMoveHere != null) {
                         val isCapture = piece != 0 || legalMoveHere.isEnPassant
@@ -607,7 +610,6 @@ private fun DrawScope.drawRoyalHintArrow(
         end.y - sin(angle) * (headLen * 0.55f)
     )
 
-    // Stin pod sipkou
     val shadowShift = Offset(cellSize * 0.03f, cellSize * 0.04f)
     drawLine(
         color = Color(0x77000000),
@@ -664,7 +666,6 @@ fun DrawScope.drawRoyal3DPiece(
     fun px(nx: Float): Float = left + nx * cellSize
     fun py(ny: Float): Float = top + ny * cellSize
 
-    // Valcove 3D stinovani slonoviny (Bily) vs. lesteneho ebenu (Cerny)
     val cylinderBrush = if (isWhite) {
         Brush.linearGradient(
             colorStops = arrayOf(
@@ -706,7 +707,6 @@ fun DrawScope.drawRoyal3DPiece(
     val rimLightColor = if (isWhite) Color(0xAAFFFFFF) else Color(0x66FDE68A)
     val strokeW = (cellSize * 0.034f).coerceAtLeast(1.1f)
 
-    // 1. Sikmy 3D vrzeny stin na desku
     if (drawBoardShadow) {
         drawOval(
             brush = Brush.radialGradient(
@@ -719,12 +719,10 @@ fun DrawScope.drawRoyal3DPiece(
         )
     }
 
-    // Pomocna kresba soustruzeneho 3D podstavce se zlatym lemem
     fun drawPedestal3D(widthFactor: Float = 1.0f) {
         val halfW = 0.31f * widthFactor
         val waistHalfW = 0.22f * widthFactor
 
-        // Spodni zlaty prstenec
         drawOval(
             brush = goldBrush,
             topLeft = Offset(px(0.5f - halfW), py(0.79f)),
@@ -737,7 +735,6 @@ fun DrawScope.drawRoyal3DPiece(
             style = Stroke(width = strokeW * 0.85f)
         )
 
-        // Soustruzeny prechod podstavce
         val torus = Path().apply {
             moveTo(px(0.5f - halfW * 0.94f), py(0.83f))
             cubicTo(
@@ -761,7 +758,6 @@ fun DrawScope.drawRoyal3DPiece(
         drawPath(torus, brush = cylinderBrush)
         drawPath(torus, color = contourColor, style = Stroke(width = strokeW, join = StrokeJoin.Round))
 
-        // Zlata prstencova obroucka nad podstavcem
         drawOval(
             brush = goldBrush,
             topLeft = Offset(px(0.5f - waistHalfW * 1.05f), py(0.675f)),
@@ -796,9 +792,7 @@ fun DrawScope.drawRoyal3DPiece(
 
     when (absCode) {
         1 -> {
-            // 3D KRALOVSKY PESEC
             drawPedestal3D(widthFactor = 0.86f)
-
             val stem = Path().apply {
                 moveTo(px(0.32f), py(0.70f))
                 cubicTo(px(0.36f), py(0.58f), px(0.41f), py(0.50f), px(0.42f), py(0.42f))
@@ -810,22 +804,16 @@ fun DrawScope.drawRoyal3DPiece(
             drawPath(stem, brush = cylinderBrush)
             drawPath(stem, color = contourColor, style = Stroke(width = strokeW, join = StrokeJoin.Round))
 
-            // Zlaty limecek pod hlavou pesce
             drawOval(
                 brush = goldBrush,
                 topLeft = Offset(px(0.38f), py(0.395f)),
                 size = Size(cellSize * 0.24f, cellSize * 0.055f)
             )
-
-            // 3D kulova hlava pesce
             drawSphere3D(cxNorm = 0.50f, cyNorm = 0.295f, radiusNorm = 0.135f)
         }
 
         2 -> {
-            // 3D KRALOVSKY JEZDEC
             drawPedestal3D(widthFactor = 0.96f)
-
-            // Zlata 3D hriva na zadni strane sije
             val mane = Path().apply {
                 moveTo(px(0.52f), py(0.18f))
                 cubicTo(px(0.68f), py(0.22f), px(0.76f), py(0.38f), px(0.73f), py(0.56f))
@@ -837,7 +825,6 @@ fun DrawScope.drawRoyal3DPiece(
             drawPath(mane, brush = goldBrush)
             drawPath(mane, color = contourColor, style = Stroke(width = strokeW * 0.85f, join = StrokeJoin.Round))
 
-            // Hlavni 3D plastika hlavy a sije hrebce
             val horse = Path().apply {
                 moveTo(px(0.30f), py(0.70f))
                 cubicTo(px(0.30f), py(0.58f), px(0.36f), py(0.50f), px(0.44f), py(0.44f))
@@ -854,7 +841,6 @@ fun DrawScope.drawRoyal3DPiece(
             drawPath(horse, brush = cylinderBrush)
             drawPath(horse, color = contourColor, style = Stroke(width = strokeW, join = StrokeJoin.Round))
 
-            // Svetelna 3D hrana licni kosti a krku
             drawLine(
                 color = rimLightColor,
                 start = Offset(px(0.42f), py(0.22f)),
@@ -862,8 +848,6 @@ fun DrawScope.drawRoyal3DPiece(
                 strokeWidth = strokeW * 1.15f,
                 cap = StrokeCap.Round
             )
-
-            // Smaragdovo-zlate oko jezdce
             drawCircle(color = Color(0xFF0F172A), radius = cellSize * 0.032f, center = Offset(px(0.39f), py(0.27f)))
             drawCircle(
                 color = if (isWhite) Color(0xFFD97706) else Color(0xFF10B981),
@@ -873,10 +857,7 @@ fun DrawScope.drawRoyal3DPiece(
         }
 
         3 -> {
-            // 3D KRALOVSKY STRELEC
             drawPedestal3D(widthFactor = 0.94f)
-
-            // Stihly soustruzeny drik
             val torso = Path().apply {
                 moveTo(px(0.32f), py(0.70f))
                 cubicTo(px(0.36f), py(0.58f), px(0.40f), py(0.51f), px(0.41f), py(0.46f))
@@ -887,14 +868,12 @@ fun DrawScope.drawRoyal3DPiece(
             drawPath(torso, brush = cylinderBrush)
             drawPath(torso, color = contourColor, style = Stroke(width = strokeW))
 
-            // Zlaty prstenec pod biskupskou mitrou
             drawOval(
                 brush = goldBrush,
                 topLeft = Offset(px(0.36f), py(0.435f)),
                 size = Size(cellSize * 0.28f, cellSize * 0.055f)
             )
 
-            // 3D biskupska mitra
             val mitre = Path().apply {
                 moveTo(px(0.39f), py(0.45f))
                 cubicTo(px(0.31f), py(0.35f), px(0.36f), py(0.22f), px(0.50f), py(0.16f))
@@ -905,7 +884,6 @@ fun DrawScope.drawRoyal3DPiece(
             drawPath(mitre, brush = cylinderBrush)
             drawPath(mitre, color = contourColor, style = Stroke(width = strokeW, join = StrokeJoin.Round))
 
-            // Zlata liturgicka sterbina / krizek na mitre
             drawLine(
                 brush = goldBrush,
                 start = Offset(px(0.43f), py(0.36f)),
@@ -913,16 +891,11 @@ fun DrawScope.drawRoyal3DPiece(
                 strokeWidth = strokeW * 1.45f,
                 cap = StrokeCap.Round
             )
-
-            // Zlata kulicka na vrcholu
             drawSphere3D(cxNorm = 0.50f, cyNorm = 0.135f, radiusNorm = 0.048f, isGold = true)
         }
 
         4 -> {
-            // 3D KRALOVSKA VEZ
             drawPedestal3D(widthFactor = 0.98f)
-
-            // Valcove telo tvrze
             val tower = Path().apply {
                 moveTo(px(0.31f), py(0.70f))
                 lineTo(px(0.35f), py(0.34f))
@@ -934,21 +907,17 @@ fun DrawScope.drawRoyal3DPiece(
             drawPath(tower, brush = cylinderBrush)
             drawPath(tower, color = contourColor, style = Stroke(width = strokeW, join = StrokeJoin.Round))
 
-            // Zlata rimsa pod cimburim
             drawOval(
                 brush = goldBrush,
                 topLeft = Offset(px(0.31f), py(0.315f)),
                 size = Size(cellSize * 0.38f, cellSize * 0.055f)
             )
-
-            // Vnitrni tmavy 3D pruhled vrcholem veze (perspektivni hloubka)
             drawOval(
                 color = Color(0xFF0F172A),
                 topLeft = Offset(px(0.28f), py(0.16f)),
                 size = Size(cellSize * 0.44f, cellSize * 0.085f)
             )
 
-            // 3D koruna cimburi se zuby
             val battlements = Path().apply {
                 moveTo(px(0.27f), py(0.33f))
                 lineTo(px(0.27f), py(0.18f))
@@ -970,10 +939,7 @@ fun DrawScope.drawRoyal3DPiece(
         }
 
         5 -> {
-            // 3D KRALOVSKA DAMA
             drawPedestal3D(widthFactor = 1.02f)
-
-            // Stihly kalichovy zivutek damy
             val gown = Path().apply {
                 moveTo(px(0.30f), py(0.70f))
                 cubicTo(px(0.35f), py(0.56f), px(0.39f), py(0.46f), px(0.37f), py(0.38f))
@@ -985,7 +951,6 @@ fun DrawScope.drawRoyal3DPiece(
             drawPath(gown, brush = cylinderBrush)
             drawPath(gown, color = contourColor, style = Stroke(width = strokeW, join = StrokeJoin.Round))
 
-            // Sametova vnitrni klenba koruny
             drawOval(
                 brush = Brush.radialGradient(
                     colors = listOf(Color(0xFFDC2626), Color(0xFF7F1D1D)),
@@ -996,7 +961,6 @@ fun DrawScope.drawRoyal3DPiece(
                 size = Size(cellSize * 0.40f, cellSize * 0.16f)
             )
 
-            // 5hrota cisarska 3D koruna damy
             val crown = Path().apply {
                 moveTo(px(0.33f), py(0.39f))
                 lineTo(px(0.20f), py(0.24f))
@@ -1015,14 +979,12 @@ fun DrawScope.drawRoyal3DPiece(
             drawPath(crown, brush = cylinderBrush)
             drawPath(crown, color = contourColor, style = Stroke(width = strokeW, join = StrokeJoin.Round))
 
-            // Zlaty diadem
             drawOval(
                 brush = goldBrush,
                 topLeft = Offset(px(0.33f), py(0.365f)),
                 size = Size(cellSize * 0.34f, cellSize * 0.055f)
             )
 
-            // 5 zlatych 3D perel na spickach koruny
             val pearls = arrayOf(
                 0.20f to 0.225f,
                 0.36f to 0.165f,
@@ -1036,10 +998,7 @@ fun DrawScope.drawRoyal3DPiece(
         }
 
         6 -> {
-            // 3D KRAL
             drawPedestal3D(widthFactor = 1.05f)
-
-            // Majestatni plast krale
             val torso = Path().apply {
                 moveTo(px(0.29f), py(0.70f))
                 cubicTo(px(0.34f), py(0.57f), px(0.38f), py(0.48f), px(0.36f), py(0.41f))
@@ -1051,7 +1010,6 @@ fun DrawScope.drawRoyal3DPiece(
             drawPath(torso, brush = cylinderBrush)
             drawPath(torso, color = contourColor, style = Stroke(width = strokeW, join = StrokeJoin.Round))
 
-            // Purpurova sametova poduska uvnitr kralovske koruny
             drawOval(
                 brush = Brush.radialGradient(
                     colors = listOf(Color(0xFFEF4444), Color(0xFF7F1D1D)),
@@ -1062,7 +1020,6 @@ fun DrawScope.drawRoyal3DPiece(
                 size = Size(cellSize * 0.46f, cellSize * 0.17f)
             )
 
-            // Klenuta cisarska koruna krale
             val imperialCrown = Path().apply {
                 moveTo(px(0.34f), py(0.41f))
                 cubicTo(px(0.17f), py(0.32f), px(0.24f), py(0.21f), px(0.41f), py(0.25f))
@@ -1074,14 +1031,12 @@ fun DrawScope.drawRoyal3DPiece(
             drawPath(imperialCrown, brush = cylinderBrush)
             drawPath(imperialCrown, color = contourColor, style = Stroke(width = strokeW, join = StrokeJoin.Round))
 
-            // Dvojita zlata obroucka koruny
             drawOval(
                 brush = goldBrush,
                 topLeft = Offset(px(0.33f), py(0.385f)),
                 size = Size(cellSize * 0.34f, cellSize * 0.062f)
             )
 
-            // Zlate 3D jablko a kralovsky kriz na vrcholu
             drawSphere3D(cxNorm = 0.50f, cyNorm = 0.22f, radiusNorm = 0.042f, isGold = true)
 
             val cross = Path().apply {

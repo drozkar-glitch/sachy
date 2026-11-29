@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>cs</string>
 	<key>CFBundleDisplayName</key>
-	<string>Šachový automat</string>
+	<string>Šachy PM</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

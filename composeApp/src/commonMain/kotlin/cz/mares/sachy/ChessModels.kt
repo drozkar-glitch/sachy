@@ -176,7 +176,7 @@ enum class BotDifficulty(
         useCloudApis = false
     ),
     KLUBOVY(
-        titleCz = "Rytíř (Klubový hráč)",
+        titleCz = "Rytíř",
         subtitleCz = "Pevná zahájení a taktický postřeh",
         approxElo = 1600,
         maxOfflineDepth = 4,
@@ -196,8 +196,8 @@ enum class BotDifficulty(
         useCloudApis = false
     ),
     MISTR_OFFLINE(
-        titleCz = "Královský mistr (Offline)",
-        subtitleCz = "Plný výkon vestavěného KMP enginu bez internetu",
+        titleCz = "Mistr",
+        subtitleCz = "Plný výkon vestavěného enginu bez internetu",
         approxElo = 2150,
         maxOfflineDepth = 8,
         offlineTimeBudgetMs = 1750L,
@@ -206,8 +206,8 @@ enum class BotDifficulty(
         useCloudApis = false
     ),
     VELMISTR_CLOUD(
-        titleCz = "Velmistr (Cloud + Syzygy)",
-        subtitleCz = "Stockfish NNUE API + 7figurové tabulky + offline záloha",
+        titleCz = "Velmistr",
+        subtitleCz = "Stockfish NNUE Cloud + 7figurové tabulky + offline záloha",
         approxElo = 3100,
         maxOfflineDepth = 8,
         offlineTimeBudgetMs = 1800L,
@@ -236,7 +236,7 @@ enum class TimeControlPreset(
 
 @Serializable
 enum class PlayMode(val labelCz: String) {
-    VS_AUTOMAT("Proti automatu"),
+    VS_AUTOMAT("1 hráč"),
     TWO_PLAYERS("2 hráči u stolu")
 }
 
@@ -269,7 +269,7 @@ data class SavedGameSnapshot(
     val evalWhiteCp: Int = 15,
     val mateWhite: Int? = null,
     val openingName: String? = null,
-    val engineSourceLabel: String = "Připraven",
+    val engineSourceLabel: String = "Královská partie",
     val eloSettledForGame: Boolean = false
 )
 

@@ -798,7 +798,7 @@ object ChessRules {
         initialFen: String = ChessGameState.INITIAL_FEN
     ): String {
         val sb = StringBuilder()
-        sb.appendLine("[Event \"Šachový automat\"]")
+        sb.appendLine("[Event \"Šachy PM\"]")
         sb.appendLine("[Site \"cz.mares.sachy\"]")
         sb.appendLine("[White \"${whiteName.replace("\"", "'")}\"]")
         sb.appendLine("[Black \"${blackName.replace("\"", "'")}\"]")
