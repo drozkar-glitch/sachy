@@ -5,11 +5,39 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import kotlin.math.pow
 import kotlin.math.roundToInt
+
+@Serializable
+data class BotPerformanceStat(
+    val botKey: String,
+    val botElo: Int = 800,
+    val wins: Int = 0,
+    val draws: Int = 0,
+    val losses: Int = 0
+) {
+    val totalGames: Int
+        get() = wins + draws + losses
+
+    val halfPoints: Int
+        get() = wins * 2 + draws
+
+    fun formattedPointsCz(): String {
+        val whole = halfPoints / 2
+        return if (halfPoints % 2 == 0) "$whole b." else "$whole,5 b."
+    }
+
+    fun botTitleCz(): String {
+        val matched = BotDifficulty.entries.firstOrNull { it.name == botKey }
+            ?: BotDifficulty.entries.firstOrNull { it.approxElo == botElo }
+        return matched?.titleCz ?: "Bot $botElo"
+    }
+}
 
 @Serializable
 data class OnlinePlayerProfile(
@@ -18,11 +46,55 @@ data class OnlinePlayerProfile(
     val wins: Int = 0,
     val draws: Int = 0,
     val losses: Int = 0,
+    val bestBeatenBotElo: Int = 0,
+    val bestDrawnBotElo: Int = 0,
+    val botStats: List<BotPerformanceStat> = emptyList(),
+    val onlineWins: Int = 0,
+    val onlineDraws: Int = 0,
+    val onlineLosses: Int = 0,
     val updatedAt: Long = 0L
 ) {
     val totalGames: Int
         get() = wins + draws + losses
+
+    fun statForDifficulty(diff: BotDifficulty): BotPerformanceStat? {
+        return botStats.firstOrNull { it.botKey == diff.name || it.botElo == diff.approxElo }
+    }
+
+    fun bestBotAchievementLabelCz(): String {
+        if (bestBeatenBotElo > 0) {
+            val title = BotDifficulty.entries.firstOrNull { it.approxElo == bestBeatenBotElo }?.titleCz
+                ?: "$bestBeatenBotElo"
+            return "🏆 Pokořen: $title ($bestBeatenBotElo ELO)"
+        }
+        if (bestDrawnBotElo > 0) {
+            val title = BotDifficulty.entries.firstOrNull { it.approxElo == bestDrawnBotElo }?.titleCz
+                ?: "$bestDrawnBotElo"
+            return "🤝 Remíza: $title ($bestDrawnBotElo ELO)"
+        }
+        val highestPlayed = botStats.maxByOrNull { it.botElo }
+        if (highestPlayed != null) {
+            return "Nejvyšší soupeř: ${highestPlayed.botTitleCz()} (${highestPlayed.botElo} ELO)"
+        }
+        return "Zatím bez odehrané bodované partie"
+    }
 }
+
+@Serializable
+data class OnlineChessRoom(
+    val roomId: String = "",
+    val whiteNick: String = "",
+    val whiteElo: Int = 1200,
+    val blackNick: String = "",
+    val blackElo: Int = 1200,
+    val currentFen: String = ChessGameState.INITIAL_FEN,
+    val lastMoveUci: String = "",
+    val statusKey: String = "WAITING",
+    val timePresetKey: String = TimeControlPreset.RAPID_10_0.name,
+    val whiteTimeMs: Long = 600_000L,
+    val blackTimeMs: Long = 600_000L,
+    val updatedAt: Long = 0L
+)
 
 sealed class AccountActionResult {
     data class Success(val profile: OnlinePlayerProfile, val messageCz: String) : AccountActionResult()
@@ -30,7 +102,11 @@ sealed class AccountActionResult {
 }
 
 object ChessOnlineRepository {
-    private const val FIREBASE_BASE = "https://mares-games-default-rtdb.europe-west1.firebasedatabase.app/sachy_automat"
+    const val FIREBASE_BASE = "https://mares-games-default-rtdb.europe-west1.firebasedatabase.app/sachy_pm"
+    const val ACCOUNTS_BASE = "$FIREBASE_BASE/accounts"
+    const val ROOMS_BASE = "$FIREBASE_BASE/rooms"
+    const val MATCHMAKING_BASE = "$FIREBASE_BASE/matchmaking"
+    const val TOURNAMENTS_BASE = "$FIREBASE_BASE/tournaments"
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -55,11 +131,11 @@ object ChessOnlineRepository {
 
         val userKey = toFirebaseSafeKey(nick)
         val secretHash = sha256Hex("cz.mares.sachy:$userKey:$secret")
-        val userUrl = "$FIREBASE_BASE/users/$userKey.json"
+        val userUrl = "$ACCOUNTS_BASE/$userKey.json"
 
         val existingResp = platformHttpRequest(url = userUrl, method = "GET", timeoutMs = 4500)
         if (!existingResp.isSuccess) {
-            return AccountActionResult.Error("Nepodařilo se spojit s online žebříčkem. Zkontroluj připojení.")
+            return AccountActionResult.Error("Nepodařilo se spojit s online žebříčkem. Zkontroluj připojení a pravidla Firebase.")
         }
 
         val bodyTrimmed = existingResp.body.trim()
@@ -70,7 +146,7 @@ object ChessOnlineRepository {
                 null
             }
             if (obj != null) {
-                val storedHash = (obj["secretHash"] as? JsonPrimitive)?.content ?: ""
+                val storedHash = (obj["secretHash"] as? JsonPrimitive)?.contentOrNull ?: ""
                 if (storedHash.isNotEmpty() && storedHash != secretHash) {
                     return AccountActionResult.Error("Tato přezdívka už existuje a zadané heslo/PIN nesouhlasí.")
                 }
@@ -86,9 +162,12 @@ object ChessOnlineRepository {
             wins = 0,
             draws = 0,
             losses = 0,
+            bestBeatenBotElo = 0,
+            bestDrawnBotElo = 0,
+            botStats = emptyList(),
             updatedAt = now
         )
-        val payload = buildUserPayload(newProfile, secretHash)
+        val payload = buildUserPayload(newProfile, secretHash, confirmDelete = false)
         val putResp = platformHttpRequest(url = userUrl, method = "PUT", body = payload, timeoutMs = 4500)
         return if (putResp.isSuccess) {
             AccountActionResult.Success(newProfile, "Nový účet $nick (1200 ELO) byl vytvořen.")
@@ -100,24 +179,56 @@ object ChessOnlineRepository {
     suspend fun syncMatchResult(
         currentProfile: OnlinePlayerProfile,
         rawSecret: String,
-        botElo: Int,
+        difficulty: BotDifficulty,
         score: Double
     ): OnlinePlayerProfile {
+        val botElo = difficulty.approxElo
         val delta = computeEloDelta(currentProfile.elo, botElo, score)
+        val isWin = score > 0.75
+        val isDraw = score in 0.25..0.75
+        val isLoss = score < 0.25
+
+        val mutableStats = currentProfile.botStats.toMutableList()
+        val idx = mutableStats.indexOfFirst { it.botKey == difficulty.name || it.botElo == botElo }
+        if (idx >= 0) {
+            val prev = mutableStats[idx]
+            mutableStats[idx] = prev.copy(
+                botKey = difficulty.name,
+                botElo = botElo,
+                wins = prev.wins + (if (isWin) 1 else 0),
+                draws = prev.draws + (if (isDraw) 1 else 0),
+                losses = prev.losses + (if (isLoss) 1 else 0)
+            )
+        } else {
+            mutableStats.add(
+                BotPerformanceStat(
+                    botKey = difficulty.name,
+                    botElo = botElo,
+                    wins = if (isWin) 1 else 0,
+                    draws = if (isDraw) 1 else 0,
+                    losses = if (isLoss) 1 else 0
+                )
+            )
+        }
+        val sortedBotStats = mutableStats.sortedByDescending { it.botElo }
+
         val updated = currentProfile.copy(
             elo = (currentProfile.elo + delta).coerceAtLeast(400),
-            wins = currentProfile.wins + (if (score > 0.75) 1 else 0),
-            draws = currentProfile.draws + (if (score in 0.25..0.75) 1 else 0),
-            losses = currentProfile.losses + (if (score < 0.25) 1 else 0),
+            wins = currentProfile.wins + (if (isWin) 1 else 0),
+            draws = currentProfile.draws + (if (isDraw) 1 else 0),
+            losses = currentProfile.losses + (if (isLoss) 1 else 0),
+            bestBeatenBotElo = if (isWin) maxOf(currentProfile.bestBeatenBotElo, botElo) else currentProfile.bestBeatenBotElo,
+            bestDrawnBotElo = if (isDraw) maxOf(currentProfile.bestDrawnBotElo, botElo) else currentProfile.bestDrawnBotElo,
+            botStats = sortedBotStats,
             updatedAt = currentTimeMillis()
         )
 
         if (rawSecret.isNotBlank()) {
             val userKey = toFirebaseSafeKey(updated.nick)
             val secretHash = sha256Hex("cz.mares.sachy:$userKey:${rawSecret.trim()}")
-            val payload = buildUserPayload(updated, secretHash)
+            val payload = buildUserPayload(updated, secretHash, confirmDelete = false)
             platformHttpRequest(
-                url = "$FIREBASE_BASE/users/$userKey.json",
+                url = "$ACCOUNTS_BASE/$userKey.json",
                 method = "PUT",
                 body = payload,
                 timeoutMs = 4500
@@ -130,29 +241,48 @@ object ChessOnlineRepository {
         val cleanNick = nick.trim()
         if (cleanNick.isBlank()) return false
         val userKey = toFirebaseSafeKey(cleanNick)
-        val userUrl = "$FIREBASE_BASE/users/$userKey.json"
+        val userUrl = "$ACCOUNTS_BASE/$userKey.json"
 
         val getResp = platformHttpRequest(url = userUrl, method = "GET", timeoutMs = 4500)
-        if (getResp.isSuccess && getResp.body.trim() != "null" && getResp.body.isNotBlank()) {
-            val obj = try {
-                json.parseToJsonElement(getResp.body) as? JsonObject
-            } catch (_: Throwable) {
-                null
-            }
-            val storedHash = (obj?.get("secretHash") as? JsonPrimitive)?.content ?: ""
-            val providedHash = sha256Hex("cz.mares.sachy:$userKey:${rawSecret.trim()}")
-            if (storedHash.isNotEmpty() && rawSecret.isNotBlank() && storedHash != providedHash) {
-                return false
-            }
+        if (!getResp.isSuccess) return false
+
+        val bodyTrimmed = getResp.body.trim()
+        if (bodyTrimmed.isEmpty() || bodyTrimmed == "null") {
+            return true
         }
 
+        val obj = try {
+            json.parseToJsonElement(bodyTrimmed) as? JsonObject
+        } catch (_: Throwable) {
+            null
+        }
+
+        val storedHash = (obj?.get("secretHash") as? JsonPrimitive)?.contentOrNull ?: ""
+        val providedHash = sha256Hex("cz.mares.sachy:$userKey:${rawSecret.trim()}")
+        if (storedHash.isNotEmpty() && rawSecret.isNotBlank() && storedHash != providedHash) {
+            return false
+        }
+
+        val effectiveHash = if (storedHash.isNotEmpty()) storedHash else providedHash
+        val profileForMark = if (obj != null) {
+            parseProfileFromJson(obj, fallbackNick = cleanNick)
+        } else {
+            OnlinePlayerProfile(nick = cleanNick)
+        }
+
+        // Krok 1: Zapis confirmDelete = true se shodnym secretHash (pro bezpecne pravidlo ve Firebase)
+        val markPayload = buildUserPayload(profileForMark, effectiveHash, confirmDelete = true)
+        val markResp = platformHttpRequest(url = userUrl, method = "PUT", body = markPayload, timeoutMs = 4500)
+        if (!markResp.isSuccess) return false
+
+        // Krok 2: Samotne smazani uzlu uctu ze serveru
         val delResp = platformHttpRequest(url = userUrl, method = "DELETE", timeoutMs = 4500)
         return delResp.isSuccess
     }
 
-    suspend fun fetchLeaderboard(limit: Int = 25): List<OnlinePlayerProfile> {
+    suspend fun fetchLeaderboard(limit: Int = 50): List<OnlinePlayerProfile> {
         val resp = platformHttpRequest(
-            url = "$FIREBASE_BASE/users.json",
+            url = "$ACCOUNTS_BASE.json",
             method = "GET",
             timeoutMs = 4500
         )
@@ -169,6 +299,7 @@ object ChessOnlineRepository {
             }
             list.sortedWith(
                 compareByDescending<OnlinePlayerProfile> { it.elo }
+                    .thenByDescending { it.bestBeatenBotElo }
                     .thenByDescending { it.wins }
                     .thenBy { it.nick.lowercase() }
             ).take(limit)
@@ -178,35 +309,96 @@ object ChessOnlineRepository {
     }
 
     private fun parseProfileFromJson(obj: JsonObject, fallbackNick: String): OnlinePlayerProfile {
-        val nick = (obj["nick"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() } ?: fallbackNick
+        val nick = (obj["nick"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() } ?: fallbackNick
         val elo = (obj["elo"] as? JsonPrimitive)?.intOrNull ?: 1200
         val wins = (obj["wins"] as? JsonPrimitive)?.intOrNull ?: 0
         val draws = (obj["draws"] as? JsonPrimitive)?.intOrNull ?: 0
         val losses = (obj["losses"] as? JsonPrimitive)?.intOrNull ?: 0
+        var bestBeaten = (obj["bestBeatenBotElo"] as? JsonPrimitive)?.intOrNull ?: 0
+        var bestDrawn = (obj["bestDrawnBotElo"] as? JsonPrimitive)?.intOrNull ?: 0
+        val onlineWins = (obj["onlineWins"] as? JsonPrimitive)?.intOrNull ?: 0
+        val onlineDraws = (obj["onlineDraws"] as? JsonPrimitive)?.intOrNull ?: 0
+        val onlineLosses = (obj["onlineLosses"] as? JsonPrimitive)?.intOrNull ?: 0
         val updatedAt = (obj["updatedAt"] as? JsonPrimitive)?.longOrNull ?: 0L
+
+        val parsedBotStats = ArrayList<BotPerformanceStat>()
+        val botStatsObj = obj["botStats"] as? JsonObject
+        if (botStatsObj != null) {
+            for ((botKey, statEl) in botStatsObj) {
+                val statObj = statEl as? JsonObject ?: continue
+                val fallbackElo = BotDifficulty.entries.firstOrNull { it.name == botKey }?.approxElo ?: 800
+                val bElo = (statObj["botElo"] as? JsonPrimitive)?.intOrNull ?: fallbackElo
+                val bWins = (statObj["wins"] as? JsonPrimitive)?.intOrNull ?: 0
+                val bDraws = (statObj["draws"] as? JsonPrimitive)?.intOrNull ?: 0
+                val bLosses = (statObj["losses"] as? JsonPrimitive)?.intOrNull ?: 0
+                if (bWins + bDraws + bLosses > 0) {
+                    parsedBotStats.add(
+                        BotPerformanceStat(
+                            botKey = botKey,
+                            botElo = bElo,
+                            wins = bWins,
+                            draws = bDraws,
+                            losses = bLosses
+                        )
+                    )
+                    if (bWins > 0 && bElo > bestBeaten) bestBeaten = bElo
+                    if (bDraws > 0 && bElo > bestDrawn) bestDrawn = bElo
+                }
+            }
+        }
+        parsedBotStats.sortByDescending { it.botElo }
+
         return OnlinePlayerProfile(
             nick = nick,
             elo = elo,
             wins = wins,
             draws = draws,
             losses = losses,
+            bestBeatenBotElo = bestBeaten,
+            bestDrawnBotElo = bestDrawn,
+            botStats = parsedBotStats,
+            onlineWins = onlineWins,
+            onlineDraws = onlineDraws,
+            onlineLosses = onlineLosses,
             updatedAt = updatedAt
         )
     }
 
-    private fun buildUserPayload(profile: OnlinePlayerProfile, secretHash: String): String {
+    private fun buildUserPayload(
+        profile: OnlinePlayerProfile,
+        secretHash: String,
+        confirmDelete: Boolean
+    ): String {
         return buildJsonObject {
             put("nick", profile.nick)
             put("elo", profile.elo)
             put("wins", profile.wins)
             put("draws", profile.draws)
             put("losses", profile.losses)
+            put("bestBeatenBotElo", profile.bestBeatenBotElo)
+            put("bestDrawnBotElo", profile.bestDrawnBotElo)
+            put("onlineWins", profile.onlineWins)
+            put("onlineDraws", profile.onlineDraws)
+            put("onlineLosses", profile.onlineLosses)
             put("updatedAt", profile.updatedAt)
             put("secretHash", secretHash)
+            if (confirmDelete) {
+                put("confirmDelete", true)
+            }
+            putJsonObject("botStats") {
+                for (st in profile.botStats) {
+                    putJsonObject(st.botKey) {
+                        put("botElo", st.botElo)
+                        put("wins", st.wins)
+                        put("draws", st.draws)
+                        put("losses", st.losses)
+                    }
+                }
+            }
         }.toString()
     }
 
-    private fun toFirebaseSafeKey(nick: String): String {
+    fun toFirebaseSafeKey(nick: String): String {
         val lowered = nick.trim().lowercase()
         val sb = StringBuilder(lowered.length * 2)
         for (ch in lowered) {

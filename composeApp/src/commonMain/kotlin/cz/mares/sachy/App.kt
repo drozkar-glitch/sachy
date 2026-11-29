@@ -510,7 +510,7 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
         }
     }
 
-    // Zapis ELO po skonceni partie
+    // Zapis ELO a vysledku proti konkretnimu botovi po skonceni partie
     LaunchedEffect(status, eloSettledForGame) {
         val prof = playerProfile
         if (status.isFinished &&
@@ -529,14 +529,14 @@ private fun ChessSalonScreen(isDarkTheme: Boolean) {
             val updatedProfile = ChessOnlineRepository.syncMatchResult(
                 currentProfile = prof,
                 rawSecret = savedSecret,
-                botElo = difficulty.approxElo,
+                difficulty = difficulty,
                 score = score
             )
             playerProfile = updatedProfile
             kvStore.putString("online_profile", storageJson.encodeToString(updatedProfile))
             val diff = updatedProfile.elo - beforeElo
             val sign = if (diff >= 0) "+" else ""
-            lastEloChangeBanner = "Online ELO: ${updatedProfile.elo} ($sign$diff)"
+            lastEloChangeBanner = "Online ELO: ${updatedProfile.elo} ($sign$diff) • vs. ${difficulty.titleCz} (${difficulty.approxElo})"
             persistCurrentSnapshot(snapSettled = true)
         }
     }
@@ -1862,16 +1862,38 @@ private fun OnlineAccountAndLeaderboardDialog(
     var confirmDeleteStep by remember { mutableStateOf(false) }
     var leaderboard by remember { mutableStateOf<List<OnlinePlayerProfile>>(emptyList()) }
     var loadingBoard by remember { mutableStateOf(true) }
+    var selectedBotFilter by remember { mutableStateOf<BotDifficulty?>(null) }
+    var expandedNick by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(currentProfile) {
         loadingBoard = true
-        leaderboard = ChessOnlineRepository.fetchLeaderboard(limit = 25)
+        leaderboard = ChessOnlineRepository.fetchLeaderboard(limit = 50)
         loadingBoard = false
+    }
+
+    val botsHighToLow = remember {
+        BotDifficulty.entries.sortedByDescending { it.approxElo }
+    }
+
+    val displayedEntries = remember(leaderboard, selectedBotFilter) {
+        val bot = selectedBotFilter
+        if (bot == null) {
+            leaderboard
+        } else {
+            leaderboard
+                .filter { (it.statForDifficulty(bot)?.totalGames ?: 0) > 0 }
+                .sortedWith(
+                    compareByDescending<OnlinePlayerProfile> { it.statForDifficulty(bot)?.halfPoints ?: 0 }
+                        .thenByDescending { it.statForDifficulty(bot)?.wins ?: 0 }
+                        .thenBy { it.statForDifficulty(bot)?.losses ?: 0 }
+                        .thenByDescending { it.elo }
+                )
+        }
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Šachy PM • Žebříček ELO", fontWeight = FontWeight.Bold) },
+        title = { Text("Šachy PM • Žebříček & umístění", fontWeight = FontWeight.ExtraBold) },
         text = {
             Column(
                 modifier = Modifier
@@ -1881,7 +1903,7 @@ private fun OnlineAccountAndLeaderboardDialog(
             ) {
                 if (currentProfile == null) {
                     Text(
-                        text = "Přihlas se nebo si vytvoř účet přezdívkou a PINem pro zápis tvého ELO do online tabulky.",
+                        text = "Přihlas se přezdívkou a PINem pro ukládání ELO i výsledků proti jednotlivým úrovním soupeřů.",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1945,7 +1967,7 @@ private fun OnlineAccountAndLeaderboardDialog(
                                             credentialBridge.saveCredentials(res.profile.nick, secretInput.trim())
                                         }
                                         onProfileAuthenticated(res.profile, secretInput.trim())
-                                        leaderboard = ChessOnlineRepository.fetchLeaderboard(limit = 25)
+                                        leaderboard = ChessOnlineRepository.fetchLeaderboard(limit = 50)
                                     }
                                     is AccountActionResult.Error -> {
                                         authError = res.messageCz
@@ -1971,7 +1993,9 @@ private fun OnlineAccountAndLeaderboardDialog(
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
                     ) {
                         Column(
                             modifier = Modifier.padding(12.dp),
@@ -1984,9 +2008,15 @@ private fun OnlineAccountAndLeaderboardDialog(
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             Text(
-                                text = "Výhry: ${currentProfile.wins} • Remízy: ${currentProfile.draws} • Prohry: ${currentProfile.losses}",
+                                text = currentProfile.bestBotAchievementLabelCz(),
+                                fontWeight = FontWeight.SemiBold,
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = "Celkem: ${currentProfile.wins}V • ${currentProfile.draws}R • ${currentProfile.losses}P",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                             )
                         }
                     }
@@ -2029,49 +2059,168 @@ private fun OnlineAccountAndLeaderboardDialog(
 
                 HorizontalDivider()
 
-                Text("Top šachisté (Firebase ELO):", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                Text(
+                    text = "Umístění hráčů podle síly bota:",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FilterChip(
+                        selected = selectedBotFilter == null,
+                        onClick = { selectedBotFilter = null },
+                        label = { Text("Celkově (ELO)", fontSize = 11.sp) }
+                    )
+                    for (bot in botsHighToLow) {
+                        FilterChip(
+                            selected = selectedBotFilter == bot,
+                            onClick = { selectedBotFilter = bot },
+                            label = { Text("${bot.titleCz} (${bot.approxElo})", fontSize = 11.sp) }
+                        )
+                    }
+                }
+
                 if (loadingBoard) {
-                    Box(modifier = Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
                         CircularProgressIndicator(modifier = Modifier.size(24.dp))
                     }
-                } else if (leaderboard.isEmpty()) {
+                } else if (displayedEntries.isEmpty()) {
                     Text(
-                        text = "Žebříček je zatím prázdný nebo jsi offline.",
+                        text = if (selectedBotFilter == null) {
+                            "Žebříček je zatím prázdný nebo jsi offline."
+                        } else {
+                            "Proti úrovni ${selectedBotFilter?.titleCz} (${selectedBotFilter?.approxElo} ELO) zatím nikdo nedokončil bodovanou partii."
+                        },
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        leaderboard.forEachIndexed { index, entry ->
+                    Text(
+                        text = "Klepnutím na hráče rozbalíš jeho bilanci proti všem úrovním botů.",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        displayedEntries.forEachIndexed { index, entry ->
                             val isMe = currentProfile?.nick?.equals(entry.nick, ignoreCase = true) == true
+                            val isExpanded = expandedNick == entry.nick
+                            val activeBot = selectedBotFilter
+                            val botStat = activeBot?.let { entry.statForDifficulty(it) }
+                            val medalPrefix = when (index) {
+                                0 -> "🥇 1."
+                                1 -> "🥈 2."
+                                2 -> "🥉 3."
+                                else -> "${index + 1}."
+                            }
+
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(12.dp),
                                 color = if (isMe) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(
+                                        width = if (isMe) 1.2.dp else 0.dp,
+                                        color = if (isMe) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                        shape = RoundedCornerShape(12.dp)
+                                    )
+                                    .clickable {
+                                        expandedNick = if (isExpanded) null else entry.nick
+                                    }
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Text(
-                                        text = "${index + 1}. ${entry.nick}",
-                                        fontWeight = if (isMe) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                        fontSize = 13.sp,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = "${entry.wins}/${entry.draws}/${entry.losses}",
-                                        fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 8.dp)
-                                    )
-                                    Text(
-                                        text = "${entry.elo} ELO",
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 13.sp,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "$medalPrefix ${entry.nick}",
+                                                fontWeight = if (isMe) FontWeight.ExtraBold else FontWeight.Bold,
+                                                fontSize = 13.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = if (botStat != null) {
+                                                    "Bilance s botem: ${botStat.wins}V / ${botStat.draws}R / ${botStat.losses}P"
+                                                } else {
+                                                    entry.bestBotAchievementLabelCz()
+                                                },
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+
+                                        Spacer(Modifier.width(8.dp))
+
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            Text(
+                                                text = if (botStat != null) {
+                                                    botStat.formattedPointsCz()
+                                                } else {
+                                                    "${entry.elo} ELO"
+                                                },
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 13.sp,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            Text(
+                                                text = if (botStat != null) {
+                                                    "${entry.elo} ELO"
+                                                } else {
+                                                    "${entry.wins}V/${entry.draws}R/${entry.losses}P"
+                                                },
+                                                fontSize = 10.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+
+                                    if (isExpanded) {
+                                        HorizontalDivider(modifier = Modifier.padding(vertical = 3.dp))
+                                        if (entry.botStats.isEmpty()) {
+                                            Text(
+                                                text = "Zatím žádné zaznamenané partie proti botům.",
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        } else {
+                                            for (st in entry.botStats) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        text = "• ${st.botTitleCz()} (${st.botElo} ELO)",
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                    Text(
+                                                        text = "${st.wins}V / ${st.draws}R / ${st.losses}P • ${st.formattedPointsCz()}",
+                                                        fontSize = 11.sp,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
