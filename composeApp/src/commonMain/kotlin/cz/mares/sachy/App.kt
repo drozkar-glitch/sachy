@@ -1,0 +1,1993 @@
+package cz.mares.sachy
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlin.random.Random
+
+private val LightColorScheme = lightColorScheme(
+    primary = Color(0xFF0F766E),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFCCFBF1),
+    onPrimaryContainer = Color(0xFF042F2E),
+    secondary = Color(0xFF334155),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFE2E8F0),
+    onSecondaryContainer = Color(0xFF0F172A),
+    background = Color(0xFFF1F5F9),
+    onBackground = Color(0xFF0F172A),
+    surface = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF0F172A),
+    surfaceVariant = Color(0xFFE2E8F0),
+    onSurfaceVariant = Color(0xFF334155)
+)
+
+private val DarkColorScheme = darkColorScheme(
+    primary = Color(0xFF10B981),
+    onPrimary = Color(0xFF022C22),
+    primaryContainer = Color(0xFF064E3B),
+    onPrimaryContainer = Color(0xFFD1FAE5),
+    secondary = Color(0xFF94A3B8),
+    onSecondary = Color(0xFF0F172A),
+    secondaryContainer = Color(0xFF1E293B),
+    onSecondaryContainer = Color(0xFFE2E8F0),
+    background = Color(0xFF090E1A),
+    onBackground = Color(0xFFF8FAFC),
+    surface = Color(0xFF111827),
+    onSurface = Color(0xFFF8FAFC),
+    surfaceVariant = Color(0xFF1E293B),
+    onSurfaceVariant = Color(0xFFCBD5E1)
+)
+
+private val storageJson = Json {
+    ignoreUnknownKeys = true
+    encodeDefaults = true
+}
+
+@Composable
+fun App() {
+    val isDark = isSystemInDarkTheme()
+    MaterialTheme(colorScheme = if (isDark) DarkColorScheme else LightColorScheme) {
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .windowInsetsPadding(WindowInsets.safeDrawing),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            ChessAutomatonScreen(isDarkTheme = isDark)
+        }
+    }
+}
+
+@Composable
+private fun ChessAutomatonScreen(isDarkTheme: Boolean) {
+    val kvStore = rememberKeyValueStore()
+    val credentialBridge = rememberCredentialBridge()
+    val soundPlayer = rememberChessSoundPlayer()
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    val automaton = remember { HybridChessAutomaton() }
+
+    // Trvale uzivatelske predvolby
+    var soundEnabled by remember { mutableStateOf(kvStore.getString("sound_on", "1") == "1") }
+    var showEvalBar by remember { mutableStateOf(kvStore.getString("eval_bar", "1") == "1") }
+    var boardPalette by remember {
+        val raw = kvStore.getString("palette", BoardPalette.SMARAGD.name)
+        mutableStateOf(BoardPalette.entries.firstOrNull { it.name == raw } ?: BoardPalette.SMARAGD)
+    }
+
+    // Online ucet (plne volitelny, hra funguje 100% i bez prihlaseni)
+    var playerProfile by remember {
+        val raw = kvStore.getString("online_profile", "")
+        val parsed = if (raw.isNotBlank()) {
+            try {
+                storageJson.decodeFromString<OnlinePlayerProfile>(raw)
+            } catch (_: Throwable) {
+                null
+            }
+        } else {
+            null
+        }
+        mutableStateOf(parsed)
+    }
+    var savedSecret by remember { mutableStateOf(kvStore.getString("online_secret", "")) }
+
+    // Stav partie (obnoveni rozehrane hry z uloziste)
+    var initialFen by remember { mutableStateOf(ChessGameState.INITIAL_FEN) }
+    var statesHistory by remember { mutableStateOf(listOf(ChessRules.initialState())) }
+    var moves by remember { mutableStateOf<List<MoveRecord>>(emptyList()) }
+    var viewingPly by remember { mutableStateOf(0) }
+    var status by remember { mutableStateOf(GameStatus.ONGOING) }
+    var playMode by remember { mutableStateOf(PlayMode.VS_AUTOMAT) }
+    var playerSide by remember { mutableStateOf(PieceColor.WHITE) }
+    var manualFlip by remember { mutableStateOf(false) }
+    var difficulty by remember { mutableStateOf(BotDifficulty.VELMISTR_CLOUD) }
+    var timePreset by remember { mutableStateOf(TimeControlPreset.RAPID_10_0) }
+    var whiteTimeMs by remember { mutableStateOf(600_000L) }
+    var blackTimeMs by remember { mutableStateOf(600_000L) }
+    var evalWhiteCp by remember { mutableStateOf(15) }
+    var mateWhite by remember { mutableStateOf<Int?>(null) }
+    var openingName by remember { mutableStateOf<String?>(null) }
+    var engineSourceLabel by remember { mutableStateOf("Hybridní automat připraven") }
+    var principalVariationCz by remember { mutableStateOf("") }
+    var eloSettledForGame by remember { mutableStateOf(false) }
+    var lastEloChangeBanner by remember { mutableStateOf<String?>(null) }
+
+    var selectedSquare by remember { mutableStateOf(-1) }
+    var pendingPromotionMoves by remember { mutableStateOf<List<ChessMove>>(emptyList()) }
+    var hintMove by remember { mutableStateOf<ChessMove?>(null) }
+    var isBotThinking by remember { mutableStateOf(false) }
+    var isHintCalculating by remember { mutableStateOf(false) }
+
+    var showNewGameDialog by remember { mutableStateOf(false) }
+    var showFenPgnDialog by remember { mutableStateOf(false) }
+    var showAccountDialog by remember { mutableStateOf(false) }
+    var statusToast by remember { mutableStateOf<String?>(null) }
+
+    fun playSfx(effect: ChessSoundEffect) {
+        if (soundEnabled) {
+            soundPlayer.play(effect)
+        }
+    }
+
+    fun persistCurrentSnapshot(
+        snapInitialFen: String = initialFen,
+        snapStates: List<ChessGameState> = statesHistory,
+        snapMoves: List<MoveRecord> = moves,
+        snapStatus: GameStatus = status,
+        snapMode: PlayMode = playMode,
+        snapSide: PieceColor = playerSide,
+        snapDiff: BotDifficulty = difficulty,
+        snapTime: TimeControlPreset = timePreset,
+        snapWhiteMs: Long = whiteTimeMs,
+        snapBlackMs: Long = blackTimeMs,
+        snapEval: Int = evalWhiteCp,
+        snapMate: Int? = mateWhite,
+        snapOpening: String? = openingName,
+        snapSource: String = engineSourceLabel,
+        snapSettled: Boolean = eloSettledForGame
+    ) {
+        try {
+            val latestState = snapStates.lastOrNull() ?: ChessRules.initialState()
+            val snap = SavedGameSnapshot(
+                initialFen = snapInitialFen,
+                currentFen = ChessRules.toFen(latestState),
+                moves = snapMoves,
+                status = snapStatus,
+                playMode = snapMode,
+                playerSide = snapSide,
+                difficulty = snapDiff,
+                timePreset = snapTime,
+                whiteTimeMs = snapWhiteMs,
+                blackTimeMs = snapBlackMs,
+                evalWhiteCp = snapEval,
+                mateWhite = snapMate,
+                openingName = snapOpening,
+                engineSourceLabel = snapSource,
+                eloSettledForGame = snapSettled
+            )
+            kvStore.putString("saved_game_v1", storageJson.encodeToString(snap))
+        } catch (_: Throwable) {
+        }
+    }
+
+    // Nacteni ulozene rozehrane partie po startu
+    LaunchedEffect(Unit) {
+        val raw = kvStore.getString("saved_game_v1", "")
+        if (raw.isNotBlank()) {
+            try {
+                val snap = storageJson.decodeFromString<SavedGameSnapshot>(raw)
+                val base = ChessRules.parseFen(snap.initialFen) ?: ChessRules.initialState()
+                val rebuilt = ArrayList<ChessGameState>(snap.moves.size + 1)
+                rebuilt.add(base)
+                var cursor = base
+                var valid = true
+                for (rec in snap.moves) {
+                    val legal = ChessRules.generateLegalMoves(cursor)
+                    if (rec.move !in legal) {
+                        valid = false
+                        break
+                    }
+                    cursor = ChessRules.makeMove(cursor, rec.move)
+                    rebuilt.add(cursor)
+                }
+                if (valid) {
+                    initialFen = snap.initialFen
+                    statesHistory = rebuilt
+                    moves = snap.moves
+                    viewingPly = snap.moves.size
+                    status = snap.status
+                    playMode = snap.playMode
+                    playerSide = snap.playerSide
+                    difficulty = snap.difficulty
+                    timePreset = snap.timePreset
+                    whiteTimeMs = snap.whiteTimeMs
+                    blackTimeMs = snap.blackTimeMs
+                    evalWhiteCp = snap.evalWhiteCp
+                    mateWhite = snap.mateWhite
+                    openingName = snap.openingName
+                    engineSourceLabel = snap.engineSourceLabel
+                    eloSettledForGame = snap.eloSettledForGame
+                }
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    // Kratke automaticke skryti informacni hlasky
+    LaunchedEffect(statusToast) {
+        if (statusToast != null) {
+            delay(2800L)
+            statusToast = null
+        }
+    }
+
+    val liveState = statesHistory.last()
+    val displayedState = statesHistory[viewingPly.coerceIn(0, statesHistory.lastIndex)]
+    val isViewingHistory = viewingPly < moves.size
+    val boardFlipped = if (playMode == PlayMode.VS_AUTOMAT) {
+        (playerSide == PieceColor.BLACK) xor manualFlip
+    } else {
+        manualFlip
+    }
+
+    val legalMovesLive = remember(liveState, status) {
+        if (status.isFinished) emptyList() else ChessRules.generateLegalMoves(liveState)
+    }
+
+    val legalTargetsForSelected = remember(selectedSquare, legalMovesLive, isViewingHistory) {
+        if (selectedSquare < 0 || isViewingHistory) {
+            emptyList()
+        } else {
+            legalMovesLive.filter { it.from == selectedSquare }
+        }
+    }
+
+    val displayedLastMove = remember(moves, viewingPly) {
+        if (viewingPly > 0 && viewingPly <= moves.size) moves[viewingPly - 1].move else null
+    }
+
+    val materialSummary = remember(displayedState) {
+        ChessRules.computeCapturedMaterial(displayedState)
+    }
+
+    fun applyCommittedMove(
+        move: ChessMove,
+        evalAfterWhiteCp: Int? = null,
+        mateAfterWhite: Int? = null,
+        sourceInfo: String? = null,
+        pvInfo: String = ""
+    ) {
+        val stateBefore = statesHistory.last()
+        val mover = stateBefore.sideToMove
+        val (stateAfter, record) = ChessRules.recordMoveWithNotation(
+            stateBefore = stateBefore,
+            move = move,
+            legalMovesBefore = ChessRules.generateLegalMoves(stateBefore),
+            evalWhiteCp = evalAfterWhiteCp,
+            engineSource = sourceInfo
+        )
+
+        val updatedStates = statesHistory + stateAfter
+        val updatedMoves = moves + record
+        val hashes = updatedStates.map { it.zobristHash }
+        val nextStatus = ChessRules.evaluateGameStatus(stateAfter, hashes)
+
+        var nextWhiteMs = whiteTimeMs
+        var nextBlackMs = blackTimeMs
+        if (timePreset.hasClock && updatedMoves.size >= 2 && !nextStatus.isFinished) {
+            if (mover == PieceColor.WHITE) {
+                nextWhiteMs += timePreset.incrementMs
+            } else {
+                nextBlackMs += timePreset.incrementMs
+            }
+        }
+
+        val detectedOpening = OpeningBook.detectOpeningName(stateAfter) ?: openingName
+        val resolvedEval = evalAfterWhiteCp ?: run {
+            val raw = PeSTOEvaluation.evaluateForSideToMove(stateAfter)
+            if (stateAfter.sideToMove == PieceColor.WHITE) raw else -raw
+        }
+
+        statesHistory = updatedStates
+        moves = updatedMoves
+        viewingPly = updatedMoves.size
+        status = nextStatus
+        whiteTimeMs = nextWhiteMs
+        blackTimeMs = nextBlackMs
+        evalWhiteCp = resolvedEval
+        mateWhite = mateAfterWhite
+        openingName = detectedOpening
+        if (sourceInfo != null) {
+            engineSourceLabel = sourceInfo
+        }
+        principalVariationCz = pvInfo
+        selectedSquare = -1
+        pendingPromotionMoves = emptyList()
+        hintMove = null
+
+        when {
+            nextStatus.isFinished -> playSfx(ChessSoundEffect.GAME_OVER)
+            record.isCheck -> playSfx(ChessSoundEffect.CHECK)
+            move.isCastling -> playSfx(ChessSoundEffect.CASTLE)
+            record.capturedPiece != 0 || move.isEnPassant -> playSfx(ChessSoundEffect.CAPTURE)
+            else -> playSfx(ChessSoundEffect.MOVE)
+        }
+
+        persistCurrentSnapshot(
+            snapStates = updatedStates,
+            snapMoves = updatedMoves,
+            snapStatus = nextStatus,
+            snapWhiteMs = nextWhiteMs,
+            snapBlackMs = nextBlackMs,
+            snapEval = resolvedEval,
+            snapMate = mateAfterWhite,
+            snapOpening = detectedOpening,
+            snapSource = sourceInfo ?: engineSourceLabel
+        )
+    }
+
+    fun startNewGame(
+        newMode: PlayMode = playMode,
+        chosenSide: PieceColor = playerSide,
+        newDifficulty: BotDifficulty = difficulty,
+        newTimePreset: TimeControlPreset = timePreset,
+        customFen: String = ChessGameState.INITIAL_FEN
+    ) {
+        val parsed = ChessRules.parseFen(customFen) ?: ChessRules.initialState()
+        val resolvedFen = ChessRules.toFen(parsed)
+        val initialStatus = ChessRules.evaluateGameStatus(parsed, listOf(parsed.zobristHash))
+
+        initialFen = resolvedFen
+        statesHistory = listOf(parsed)
+        moves = emptyList()
+        viewingPly = 0
+        status = initialStatus
+        playMode = newMode
+        playerSide = chosenSide
+        manualFlip = false
+        difficulty = newDifficulty
+        timePreset = newTimePreset
+        whiteTimeMs = newTimePreset.initialMs
+        blackTimeMs = newTimePreset.initialMs
+        evalWhiteCp = 15
+        mateWhite = null
+        openingName = OpeningBook.detectOpeningName(parsed)
+        engineSourceLabel = if (newMode == PlayMode.VS_AUTOMAT) {
+            "${newDifficulty.titleCz} (~${newDifficulty.approxElo} ELO)"
+        } else {
+            "2 hráči u stolu"
+        }
+        principalVariationCz = ""
+        eloSettledForGame = false
+        lastEloChangeBanner = null
+        selectedSquare = -1
+        pendingPromotionMoves = emptyList()
+        hintMove = null
+
+        scope.launch {
+            automaton.resetEngineCache()
+        }
+
+        persistCurrentSnapshot(
+            snapInitialFen = resolvedFen,
+            snapStates = listOf(parsed),
+            snapMoves = emptyList(),
+            snapStatus = initialStatus,
+            snapMode = newMode,
+            snapSide = chosenSide,
+            snapDiff = newDifficulty,
+            snapTime = newTimePreset,
+            snapWhiteMs = newTimePreset.initialMs,
+            snapBlackMs = newTimePreset.initialMs,
+            snapEval = 15,
+            snapMate = null,
+            snapOpening = OpeningBook.detectOpeningName(parsed),
+            snapSource = engineSourceLabel,
+            snapSettled = false
+        )
+    }
+
+    // Sachove hodiny
+    LaunchedEffect(status, timePreset, liveState.sideToMove, moves.size) {
+        if (!timePreset.hasClock || status.isFinished || moves.isEmpty()) return@LaunchedEffect
+        var lastTick = currentTimeMillis()
+        while (!status.isFinished) {
+            delay(100L)
+            val now = currentTimeMillis()
+            val elapsed = (now - lastTick).coerceAtLeast(0L)
+            lastTick = now
+            if (liveState.sideToMove == PieceColor.WHITE) {
+                val next = (whiteTimeMs - elapsed).coerceAtLeast(0L)
+                whiteTimeMs = next
+                if (next <= 0L) {
+                    status = GameStatus.TIMEOUT_BLACK_WINS
+                    playSfx(ChessSoundEffect.GAME_OVER)
+                    persistCurrentSnapshot(snapStatus = GameStatus.TIMEOUT_BLACK_WINS, snapWhiteMs = 0L)
+                    break
+                }
+            } else {
+                val next = (blackTimeMs - elapsed).coerceAtLeast(0L)
+                blackTimeMs = next
+                if (next <= 0L) {
+                    status = GameStatus.TIMEOUT_WHITE_WINS
+                    playSfx(ChessSoundEffect.GAME_OVER)
+                    persistCurrentSnapshot(snapStatus = GameStatus.TIMEOUT_WHITE_WINS, snapBlackMs = 0L)
+                    break
+                }
+            }
+        }
+    }
+
+    // Tah sachoveho automatu
+    val isAutomatonTurn = !status.isFinished &&
+        playMode == PlayMode.VS_AUTOMAT &&
+        liveState.sideToMove != playerSide &&
+        !isViewingHistory
+
+    LaunchedEffect(isAutomatonTurn, liveState.zobristHash, difficulty) {
+        if (!isAutomatonTurn) {
+            isBotThinking = false
+            return@LaunchedEffect
+        }
+        isBotThinking = true
+        val startedAt = currentTimeMillis()
+        val snapshotState = liveState.copyState()
+        val hashes = statesHistory.map { it.zobristHash }
+        val decision = automaton.chooseMove(
+            state = snapshotState,
+            difficulty = difficulty,
+            positionHistory = hashes,
+            preferCloudHint = false
+        )
+        val elapsed = currentTimeMillis() - startedAt
+        if (elapsed < 240L) {
+            delay(240L - elapsed)
+        }
+        isBotThinking = false
+
+        val currentLegal = ChessRules.generateLegalMoves(statesHistory.last())
+        if (!status.isFinished && decision.bestMove in currentLegal) {
+            applyCommittedMove(
+                move = decision.bestMove,
+                evalAfterWhiteCp = decision.evalWhiteCp,
+                mateAfterWhite = decision.mateInMovesWhite,
+                sourceInfo = decision.sourceLabel,
+                pvInfo = decision.principalVariationCz
+            )
+        }
+    }
+
+    // Automaticky zapis ELO vysledku po skonceni partie proti automatu
+    LaunchedEffect(status, eloSettledForGame) {
+        val prof = playerProfile
+        if (status.isFinished &&
+            !eloSettledForGame &&
+            playMode == PlayMode.VS_AUTOMAT &&
+            moves.size >= 4 &&
+            prof != null
+        ) {
+            eloSettledForGame = true
+            val score = when (status.winner) {
+                playerSide -> 1.0
+                null -> 0.5
+                else -> 0.0
+            }
+            val beforeElo = prof.elo
+            val updatedProfile = ChessOnlineRepository.syncMatchResult(
+                currentProfile = prof,
+                rawSecret = savedSecret,
+                botElo = difficulty.approxElo,
+                score = score
+            )
+            playerProfile = updatedProfile
+            kvStore.putString("online_profile", storageJson.encodeToString(updatedProfile))
+            val diff = updatedProfile.elo - beforeElo
+            val sign = if (diff >= 0) "+" else ""
+            lastEloChangeBanner = "Online ELO: ${updatedProfile.elo} ($sign$diff)"
+            persistCurrentSnapshot(snapSettled = true)
+        }
+    }
+
+    fun handleBoardSquareTap(sq: Int) {
+        if (status.isFinished || isBotThinking) return
+        if (isViewingHistory) {
+            viewingPly = moves.size
+            return
+        }
+        if (playMode == PlayMode.VS_AUTOMAT && liveState.sideToMove != playerSide) return
+
+        val tappedPiece = liveState.board[sq]
+        val isOwnPiece = tappedPiece * liveState.sideToMove.sign > 0
+
+        if (selectedSquare >= 0) {
+            val matchingMoves = legalMovesLive.filter { it.from == selectedSquare && it.to == sq }
+            if (matchingMoves.isNotEmpty()) {
+                if (matchingMoves.size > 1 && matchingMoves.any { it.promotion != null }) {
+                    pendingPromotionMoves = matchingMoves
+                } else {
+                    applyCommittedMove(matchingMoves.first())
+                }
+                return
+            }
+        }
+
+        if (isOwnPiece) {
+            selectedSquare = if (selectedSquare == sq) -1 else sq
+        } else {
+            selectedSquare = -1
+        }
+    }
+
+    fun handleUndoMove() {
+        if (moves.isEmpty() || isBotThinking) return
+        val pliesToPop = when {
+            playMode == PlayMode.VS_AUTOMAT &&
+                moves.size >= 2 &&
+                statesHistory.last().sideToMove == playerSide -> 2
+            else -> 1
+        }
+        val targetSize = (moves.size - pliesToPop).coerceAtLeast(0)
+        statesHistory = statesHistory.take(targetSize + 1)
+        moves = moves.take(targetSize)
+        viewingPly = targetSize
+        status = ChessRules.evaluateGameStatus(statesHistory.last(), statesHistory.map { it.zobristHash })
+        selectedSquare = -1
+        hintMove = null
+        pendingPromotionMoves = emptyList()
+        persistCurrentSnapshot(
+            snapStates = statesHistory,
+            snapMoves = moves,
+            snapStatus = status
+        )
+    }
+
+    fun requestCoachHint() {
+        if (status.isFinished || isBotThinking || isHintCalculating) return
+        if (isViewingHistory) {
+            viewingPly = moves.size
+        }
+        isHintCalculating = true
+        val targetState = statesHistory.last().copyState()
+        val hashes = statesHistory.map { it.zobristHash }
+        scope.launch {
+            val decision = automaton.chooseMove(
+                state = targetState,
+                difficulty = difficulty,
+                positionHistory = hashes,
+                preferCloudHint = true
+            )
+            isHintCalculating = false
+            hintMove = decision.bestMove
+            evalWhiteCp = decision.evalWhiteCp
+            mateWhite = decision.mateInMovesWhite
+            engineSourceLabel = decision.sourceLabel
+            principalVariationCz = decision.principalVariationCz
+            selectedSquare = decision.bestMove.from
+            statusToast = "Doporučený tah: ${decision.principalVariationCz.substringBefore(' ').ifBlank { decision.bestMove.toUci() }}"
+        }
+    }
+
+    val topSide = if (boardFlipped) PieceColor.WHITE else PieceColor.BLACK
+    val bottomSide = topSide.opposite
+
+    fun sideLabel(color: PieceColor): String {
+        return if (playMode == PlayMode.VS_AUTOMAT) {
+            if (color == playerSide) {
+                playerProfile?.let { "${it.nick} (${it.elo} ELO)" } ?: "Hráč (${color.titleCz})"
+            } else {
+                "Automat • ${difficulty.titleCz} (~${difficulty.approxElo})"
+            }
+        } else {
+            "${color.titleCz} hráč"
+        }
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isWideLayout = maxWidth > 680.dp || maxWidth > maxHeight * 1.12f
+
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Horni lista aplikace
+            Surface(
+                tonalElevation = 2.dp,
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Šachový automat",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = openingName ?: engineSourceLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        IconButton(onClick = { showNewGameDialog = true }) {
+                            Icon(Icons.Default.AddCircleOutline, contentDescription = "Nová hra")
+                        }
+                        IconButton(onClick = { showFenPgnDialog = true }) {
+                            Icon(Icons.Default.DataObject, contentDescription = "FEN a PGN")
+                        }
+                        IconButton(onClick = { showAccountDialog = true }) {
+                            Icon(
+                                imageVector = if (playerProfile != null) Icons.Default.Leaderboard else Icons.Default.Person,
+                                contentDescription = "Účet a ELO žebříček",
+                                tint = if (playerProfile != null) MaterialTheme.colorScheme.primary else LocalContentColor.current
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                soundEnabled = !soundEnabled
+                                kvStore.putString("sound_on", if (soundEnabled) "1" else "0")
+                            }
+                        ) {
+                            Icon(
+                                imageVector = if (soundEnabled) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
+                                contentDescription = "Zvuk"
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (statusToast != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(
+                        text = statusToast ?: "",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+            }
+
+            if (isWideLayout) {
+                // Siroky rezim pro iPad, skladacky a rezim na sirku
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .weight(1.12f)
+                            .fillMaxHeight(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val evalWidth = if (showEvalBar) 24.dp else 0.dp
+                        val availW = (maxWidth - evalWidth - 8.dp).coerceAtLeast(180.dp)
+                        val boardSide = minOf(availW, maxHeight).coerceAtLeast(180.dp)
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (showEvalBar) {
+                                EvaluationBar(
+                                    evalWhiteCp = evalWhiteCp,
+                                    mateWhite = mateWhite,
+                                    flipped = boardFlipped,
+                                    modifier = Modifier
+                                        .width(20.dp)
+                                        .height(boardSide)
+                                )
+                            }
+                            InteractiveChessBoard(
+                                state = displayedState,
+                                flipped = boardFlipped,
+                                palette = boardPalette,
+                                isDarkTheme = isDarkTheme,
+                                selectedSquare = selectedSquare,
+                                legalTargetsForSelected = legalTargetsForSelected,
+                                lastMove = displayedLastMove,
+                                hintMove = if (isViewingHistory) null else hintMove,
+                                onSquareTap = ::handleBoardSquareTap,
+                                modifier = Modifier.size(boardSide)
+                            )
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .weight(0.95f)
+                            .fillMaxHeight(),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        PlayerBannerCard(
+                            title = sideLabel(topSide),
+                            color = topSide,
+                            isTurn = !status.isFinished && displayedState.sideToMove == topSide,
+                            isThinking = isBotThinking && liveState.sideToMove == topSide,
+                            hasClock = timePreset.hasClock,
+                            clockMs = if (topSide == PieceColor.WHITE) whiteTimeMs else blackTimeMs,
+                            capturedPieces = if (topSide == PieceColor.WHITE) materialSummary.capturedByWhite else materialSummary.capturedByBlack,
+                            materialAdvantage = if (topSide == PieceColor.WHITE) materialSummary.whiteMaterialDiffPawns else -materialSummary.whiteMaterialDiffPawns
+                        )
+
+                        GameStatusAndMovesPanel(
+                            status = status,
+                            moves = moves,
+                            viewingPly = viewingPly,
+                            principalVariationCz = principalVariationCz,
+                            engineSourceLabel = engineSourceLabel,
+                            lastEloBanner = lastEloChangeBanner,
+                            onSelectPly = { viewingPly = it },
+                            onNewGameClick = { showNewGameDialog = true },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp)
+                        )
+
+                        PlayerBannerCard(
+                            title = sideLabel(bottomSide),
+                            color = bottomSide,
+                            isTurn = !status.isFinished && displayedState.sideToMove == bottomSide,
+                            isThinking = isBotThinking && liveState.sideToMove == bottomSide,
+                            hasClock = timePreset.hasClock,
+                            clockMs = if (bottomSide == PieceColor.WHITE) whiteTimeMs else blackTimeMs,
+                            capturedPieces = if (bottomSide == PieceColor.WHITE) materialSummary.capturedByWhite else materialSummary.capturedByBlack,
+                            materialAdvantage = if (bottomSide == PieceColor.WHITE) materialSummary.whiteMaterialDiffPawns else -materialSummary.whiteMaterialDiffPawns
+                        )
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        ActionToolbarRow(
+                            canUndo = moves.isNotEmpty() && !isBotThinking,
+                            canHint = !status.isFinished && !isBotThinking && !isHintCalculating,
+                            isHintLoading = isHintCalculating,
+                            canResign = !status.isFinished && moves.isNotEmpty(),
+                            onUndo = ::handleUndoMove,
+                            onHint = ::requestCoachHint,
+                            onFlip = { manualFlip = !manualFlip },
+                            onResign = {
+                                val resignedWinner = if (playMode == PlayMode.VS_AUTOMAT) {
+                                    playerSide.opposite
+                                } else {
+                                    liveState.sideToMove.opposite
+                                }
+                                val endSt = if (resignedWinner == PieceColor.WHITE) {
+                                    GameStatus.RESIGNED_WHITE_WINS
+                                } else {
+                                    GameStatus.RESIGNED_BLACK_WINS
+                                }
+                                status = endSt
+                                playSfx(ChessSoundEffect.GAME_OVER)
+                                persistCurrentSnapshot(snapStatus = endSt)
+                            }
+                        )
+                    }
+                }
+            } else {
+                // Portretni rezim pro telefony
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    PlayerBannerCard(
+                        title = sideLabel(topSide),
+                        color = topSide,
+                        isTurn = !status.isFinished && displayedState.sideToMove == topSide,
+                        isThinking = isBotThinking && liveState.sideToMove == topSide,
+                        hasClock = timePreset.hasClock,
+                        clockMs = if (topSide == PieceColor.WHITE) whiteTimeMs else blackTimeMs,
+                        capturedPieces = if (topSide == PieceColor.WHITE) materialSummary.capturedByWhite else materialSummary.capturedByBlack,
+                        materialAdvantage = if (topSide == PieceColor.WHITE) materialSummary.whiteMaterialDiffPawns else -materialSummary.whiteMaterialDiffPawns
+                    )
+
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val evalW = if (showEvalBar) 22.dp else 0.dp
+                        val maxBoardW = (maxWidth - evalW - 6.dp).coerceAtLeast(160.dp)
+                        val boardSide = minOf(maxBoardW, maxHeight).coerceAtLeast(160.dp)
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            if (showEvalBar) {
+                                EvaluationBar(
+                                    evalWhiteCp = evalWhiteCp,
+                                    mateWhite = mateWhite,
+                                    flipped = boardFlipped,
+                                    modifier = Modifier
+                                        .width(18.dp)
+                                        .height(boardSide)
+                                )
+                            }
+                            InteractiveChessBoard(
+                                state = displayedState,
+                                flipped = boardFlipped,
+                                palette = boardPalette,
+                                isDarkTheme = isDarkTheme,
+                                selectedSquare = selectedSquare,
+                                legalTargetsForSelected = legalTargetsForSelected,
+                                lastMove = displayedLastMove,
+                                hintMove = if (isViewingHistory) null else hintMove,
+                                onSquareTap = ::handleBoardSquareTap,
+                                modifier = Modifier.size(boardSide)
+                            )
+                        }
+                    }
+
+                    PlayerBannerCard(
+                        title = sideLabel(bottomSide),
+                        color = bottomSide,
+                        isTurn = !status.isFinished && displayedState.sideToMove == bottomSide,
+                        isThinking = isBotThinking && liveState.sideToMove == bottomSide,
+                        hasClock = timePreset.hasClock,
+                        clockMs = if (bottomSide == PieceColor.WHITE) whiteTimeMs else blackTimeMs,
+                        capturedPieces = if (bottomSide == PieceColor.WHITE) materialSummary.capturedByWhite else materialSummary.capturedByBlack,
+                        materialAdvantage = if (bottomSide == PieceColor.WHITE) materialSummary.whiteMaterialDiffPawns else -materialSummary.whiteMaterialDiffPawns
+                    )
+
+                    CompactMoveStripAndStatus(
+                        status = status,
+                        moves = moves,
+                        viewingPly = viewingPly,
+                        principalVariationCz = principalVariationCz,
+                        lastEloBanner = lastEloChangeBanner,
+                        onSelectPly = { viewingPly = it },
+                        onNewGameClick = { showNewGameDialog = true }
+                    )
+
+                    ActionToolbarRow(
+                        canUndo = moves.isNotEmpty() && !isBotThinking,
+                        canHint = !status.isFinished && !isBotThinking && !isHintCalculating,
+                        isHintLoading = isHintCalculating,
+                        canResign = !status.isFinished && moves.isNotEmpty(),
+                        onUndo = ::handleUndoMove,
+                        onHint = ::requestCoachHint,
+                        onFlip = { manualFlip = !manualFlip },
+                        onResign = {
+                            val resignedWinner = if (playMode == PlayMode.VS_AUTOMAT) {
+                                playerSide.opposite
+                            } else {
+                                liveState.sideToMove.opposite
+                            }
+                            val endSt = if (resignedWinner == PieceColor.WHITE) {
+                                GameStatus.RESIGNED_WHITE_WINS
+                            } else {
+                                GameStatus.RESIGNED_BLACK_WINS
+                            }
+                            status = endSt
+                            playSfx(ChessSoundEffect.GAME_OVER)
+                            persistCurrentSnapshot(snapStatus = endSt)
+                        }
+                    )
+                }
+            }
+
+            // Zapati s autorskym podpisem
+            Text(
+                text = "© 2026 Created by Pavel Mareš",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(bottom = 4.dp, top = 2.dp)
+            )
+        }
+    }
+
+    // Dialog pro promeny pesce
+    if (pendingPromotionMoves.isNotEmpty()) {
+        val promoColor = liveState.sideToMove
+        AlertDialog(
+            onDismissRequest = { pendingPromotionMoves = emptyList() },
+            title = { Text("Zvol figuru pro proměnu pěšce", fontWeight = FontWeight.Bold) },
+            text = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    val orderedPromos = listOf(PieceType.QUEEN, PieceType.ROOK, PieceType.BISHOP, PieceType.KNIGHT)
+                    for (pType in orderedPromos) {
+                        val candidate = pendingPromotionMoves.firstOrNull { it.promotion == pType }
+                        if (candidate != null) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                tonalElevation = 4.dp,
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .clickable { applyCommittedMove(candidate) }
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    SinglePieceIcon(
+                                        pieceType = pType,
+                                        pieceColor = promoColor,
+                                        modifier = Modifier.size(40.dp)
+                                    )
+                                    Text(pType.nameCz, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { pendingPromotionMoves = emptyList() }) {
+                    Text("Zrušit")
+                }
+            }
+        )
+    }
+
+    // Dialog Nova hra a nastaveni automatu
+    if (showNewGameDialog) {
+        NewGameSettingsDialog(
+            initialMode = playMode,
+            initialSide = playerSide,
+            initialDifficulty = difficulty,
+            initialTimePreset = timePreset,
+            currentPalette = boardPalette,
+            showEvalBar = showEvalBar,
+            onPaletteChange = {
+                boardPalette = it
+                kvStore.putString("palette", it.name)
+            },
+            onEvalBarToggle = {
+                showEvalBar = it
+                kvStore.putString("eval_bar", if (it) "1" else "0")
+            },
+            onStartGame = { mode, sideChoice, diff, clockPreset ->
+                showNewGameDialog = false
+                startNewGame(
+                    newMode = mode,
+                    chosenSide = sideChoice,
+                    newDifficulty = diff,
+                    newTimePreset = clockPreset
+                )
+            },
+            onDismiss = { showNewGameDialog = false }
+        )
+    }
+
+    // Dialog FEN / PGN export a import vlastni pozice
+    if (showFenPgnDialog) {
+        val currentFenText = ChessRules.toFen(displayedState)
+        val pgnText = ChessRules.exportPgn(
+            moves = moves,
+            whiteName = sideLabel(PieceColor.WHITE),
+            blackName = sideLabel(PieceColor.BLACK),
+            status = status,
+            openingName = openingName,
+            initialFen = initialFen
+        )
+        var customFenInput by remember(currentFenText) { mutableStateOf(currentFenText) }
+        var fenError by remember { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { showFenPgnDialog = false },
+            title = { Text("FEN pozice & PGN zápis", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = customFenInput,
+                        onValueChange = {
+                            customFenInput = it
+                            fenError = null
+                        },
+                        label = { Text("FEN notace pozice") },
+                        singleLine = false,
+                        maxLines = 3,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (fenError != null) {
+                        Text(fenError ?: "", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(currentFenText))
+                                statusToast = "FEN pozice zkopírována do schránky"
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Kopírovat FEN")
+                        }
+                        Button(
+                            onClick = {
+                                val parsed = ChessRules.parseFen(customFenInput)
+                                if (parsed == null) {
+                                    fenError = "Neplatný nebo nelegální FEN zápis (zkontroluj oba krále a šachy)."
+                                } else {
+                                    showFenPgnDialog = false
+                                    startNewGame(customFen = customFenInput)
+                                    statusToast = "Vlastní pozice načtena"
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Hrát z FEN")
+                        }
+                    }
+
+                    HorizontalDivider()
+
+                    Text("PGN záznam partie:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = pgnText,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(pgnText))
+                            statusToast = "PGN záznam zkopírován do schránky"
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Kopírovat PGN partie")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showFenPgnDialog = false }) {
+                    Text("Zavřít")
+                }
+            }
+        )
+    }
+
+    // Dialog Online ELO ucet, Spravce hesel a zebricek
+    if (showAccountDialog) {
+        OnlineAccountAndLeaderboardDialog(
+            currentProfile = playerProfile,
+            credentialBridge = credentialBridge,
+            onProfileAuthenticated = { prof, rawPin ->
+                playerProfile = prof
+                savedSecret = rawPin
+                kvStore.putString("online_profile", storageJson.encodeToString(prof))
+                kvStore.putString("online_secret", rawPin)
+                statusToast = "Přihlášen účet ${prof.nick} (${prof.elo} ELO)"
+            },
+            onLogout = {
+                playerProfile = null
+                savedSecret = ""
+                kvStore.remove("online_profile")
+                kvStore.remove("online_secret")
+                statusToast = "Účet byl odhlášen"
+            },
+            onDeleteAccount = {
+                val prof = playerProfile ?: return@OnlineAccountAndLeaderboardDialog
+                scope.launch {
+                    val deleted = ChessOnlineRepository.deleteAccount(prof.nick, savedSecret)
+                    playerProfile = null
+                    savedSecret = ""
+                    kvStore.remove("online_profile")
+                    kvStore.remove("online_secret")
+                    statusToast = if (deleted) {
+                        "Účet ${prof.nick} a jeho online záznamy byly smazány."
+                    } else {
+                        "Lokální účet byl odstraněn."
+                    }
+                }
+            },
+            onDismiss = { showAccountDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun PlayerBannerCard(
+    title: String,
+    color: PieceColor,
+    isTurn: Boolean,
+    isThinking: Boolean,
+    hasClock: Boolean,
+    clockMs: Long,
+    capturedPieces: List<PieceType>,
+    materialAdvantage: Int
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        tonalElevation = if (isTurn) 4.dp else 1.dp,
+        color = if (isTurn) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(
+                width = if (isTurn) 1.5.dp else 1.dp,
+                color = if (isTurn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                shape = RoundedCornerShape(14.dp)
+            )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center
+                ) {
+                    SinglePieceIcon(
+                        pieceType = PieceType.KNIGHT,
+                        pieceColor = color,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (isThinking) {
+                            Spacer(Modifier.width(6.dp))
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(1.dp)
+                    ) {
+                        val enemyColor = color.opposite
+                        for (cap in capturedPieces.take(12)) {
+                            SinglePieceIcon(
+                                pieceType = cap,
+                                pieceColor = enemyColor,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                        if (materialAdvantage > 0) {
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "+$materialAdvantage",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (hasClock) {
+                val lowTime = clockMs < 20_000L
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = when {
+                        lowTime && isTurn -> Color(0xFFDC2626)
+                        isTurn -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.surfaceVariant
+                    }
+                ) {
+                    Text(
+                        text = formatClockMillis(clockMs),
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 15.sp,
+                        color = when {
+                            lowTime && isTurn -> Color.White
+                            isTurn -> MaterialTheme.colorScheme.onPrimary
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactMoveStripAndStatus(
+    status: GameStatus,
+    moves: List<MoveRecord>,
+    viewingPly: Int,
+    principalVariationCz: String,
+    lastEloBanner: String?,
+    onSelectPly: (Int) -> Unit,
+    onNewGameClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        if (status.isFinished) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = status.titleCz,
+                            fontWeight = FontWeight.ExtraBold,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Text(
+                            text = lastEloBanner ?: status.subtitleCz,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                    Button(onClick = onNewGameClick) {
+                        Text("Nová partie")
+                    }
+                }
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = { onSelectPly((viewingPly - 1).coerceAtLeast(0)) },
+                    enabled = viewingPly > 0,
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(Icons.Default.ChevronLeft, contentDescription = "Předchozí tah")
+                }
+
+                val scrollState = rememberScrollState()
+                LaunchedEffect(moves.size) {
+                    scrollState.animateScrollTo(scrollState.maxValue)
+                }
+
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(scrollState),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (moves.isEmpty()) {
+                        Text(
+                            text = if (principalVariationCz.isNotBlank()) "Analýza: $principalVariationCz" else "Klepni na figuru pro zahájení partie",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 6.dp)
+                        )
+                    } else {
+                        for (idx in moves.indices) {
+                            val ply = idx + 1
+                            val prefix = if (idx % 2 == 0) "${(idx / 2) + 1}." else ""
+                            val selected = viewingPly == ply
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                                modifier = Modifier.clickable { onSelectPly(ply) }
+                            ) {
+                                Text(
+                                    text = "$prefix${moves[idx].sanCz}",
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                IconButton(
+                    onClick = { onSelectPly((viewingPly + 1).coerceAtMost(moves.size)) },
+                    enabled = viewingPly < moves.size,
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(Icons.Default.ChevronRight, contentDescription = "Další tah")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GameStatusAndMovesPanel(
+    status: GameStatus,
+    moves: List<MoveRecord>,
+    viewingPly: Int,
+    principalVariationCz: String,
+    engineSourceLabel: String,
+    lastEloBanner: String?,
+    onSelectPly: (Int) -> Unit,
+    onNewGameClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp,
+        modifier = modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = status.titleCz,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = lastEloBanner ?: (principalVariationCz.takeIf { it.isNotBlank() }?.let { "Hlavní varianta: $it" } ?: engineSourceLabel),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (status.isFinished) {
+                    Button(onClick = onNewGameClick) {
+                        Text("Nová hra")
+                    }
+                }
+            }
+
+            HorizontalDivider()
+
+            val fullRows = moves.chunked(2)
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                itemsIndexed(fullRows) { rowIdx, pair ->
+                    val whitePly = rowIdx * 2 + 1
+                    val blackPly = rowIdx * 2 + 2
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${rowIdx + 1}.",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.width(32.dp)
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = if (viewingPly == whitePly) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { onSelectPly(whitePly) }
+                        ) {
+                            Text(
+                                text = pair[0].sanCz,
+                                fontSize = 13.sp,
+                                fontWeight = if (viewingPly == whitePly) FontWeight.Bold else FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                        if (pair.size > 1) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = if (viewingPly == blackPly) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { onSelectPly(blackPly) }
+                            ) {
+                                Text(
+                                    text = pair[1].sanCz,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (viewingPly == blackPly) FontWeight.Bold else FontWeight.Medium,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        } else {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                IconButton(onClick = { onSelectPly(0) }, enabled = viewingPly > 0) {
+                    Icon(Icons.Default.FirstPage, contentDescription = "Na začátek")
+                }
+                IconButton(onClick = { onSelectPly((viewingPly - 1).coerceAtLeast(0)) }, enabled = viewingPly > 0) {
+                    Icon(Icons.Default.ChevronLeft, contentDescription = "Tah zpět")
+                }
+                IconButton(onClick = { onSelectPly((viewingPly + 1).coerceAtMost(moves.size)) }, enabled = viewingPly < moves.size) {
+                    Icon(Icons.Default.ChevronRight, contentDescription = "Tah vpřed")
+                }
+                IconButton(onClick = { onSelectPly(moves.size) }, enabled = viewingPly < moves.size) {
+                    Icon(Icons.Default.LastPage, contentDescription = "Aktuální pozice")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActionToolbarRow(
+    canUndo: Boolean,
+    canHint: Boolean,
+    isHintLoading: Boolean,
+    canResign: Boolean,
+    onUndo: () -> Unit,
+    onHint: () -> Unit,
+    onFlip: () -> Unit,
+    onResign: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        FilledTonalButton(
+            onClick = onUndo,
+            enabled = canUndo,
+            shape = RoundedCornerShape(14.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 48.dp)
+        ) {
+            Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("Zpět", fontSize = 12.sp, maxLines = 1)
+        }
+
+        Button(
+            onClick = onHint,
+            enabled = canHint,
+            shape = RoundedCornerShape(14.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+            modifier = Modifier
+                .weight(1.25f)
+                .heightIn(min = 48.dp)
+        ) {
+            if (isHintLoading) {
+                CircularProgressIndicator(
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(16.dp)
+                )
+            } else {
+                Icon(Icons.Default.Lightbulb, contentDescription = null, modifier = Modifier.size(18.dp))
+            }
+            Spacer(Modifier.width(4.dp))
+            Text("Nápověda", fontSize = 12.sp, maxLines = 1)
+        }
+
+        FilledTonalButton(
+            onClick = onFlip,
+            shape = RoundedCornerShape(14.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+            modifier = Modifier
+                .weight(0.95f)
+                .heightIn(min = 48.dp)
+        ) {
+            Icon(Icons.Default.SwapVert, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("Otočit", fontSize = 12.sp, maxLines = 1)
+        }
+
+        OutlinedButton(
+            onClick = onResign,
+            enabled = canResign,
+            shape = RoundedCornerShape(14.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+            modifier = Modifier
+                .weight(0.95f)
+                .heightIn(min = 48.dp)
+        ) {
+            Icon(Icons.Default.Flag, contentDescription = null, modifier = Modifier.size(17.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("Vzdát", fontSize = 12.sp, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun NewGameSettingsDialog(
+    initialMode: PlayMode,
+    initialSide: PieceColor,
+    initialDifficulty: BotDifficulty,
+    initialTimePreset: TimeControlPreset,
+    currentPalette: BoardPalette,
+    showEvalBar: Boolean,
+    onPaletteChange: (BoardPalette) -> Unit,
+    onEvalBarToggle: (Boolean) -> Unit,
+    onStartGame: (PlayMode, PieceColor, BotDifficulty, TimeControlPreset) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var mode by remember { mutableStateOf(initialMode) }
+    var sideOption by remember { mutableStateOf(if (initialSide == PieceColor.WHITE) 0 else 1) }
+    var diff by remember { mutableStateOf(initialDifficulty) }
+    var clock by remember { mutableStateOf(initialTimePreset) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Nová partie & nastavení stolu", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Herní režim:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (pm in PlayMode.entries) {
+                        FilterChip(
+                            selected = mode == pm,
+                            onClick = { mode = pm },
+                            label = { Text(pm.labelCz) }
+                        )
+                    }
+                }
+
+                if (mode == PlayMode.VS_AUTOMAT) {
+                    Text("Tvoje barva figur:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = sideOption == 0, onClick = { sideOption = 0 }, label = { Text("Bílý") })
+                        FilterChip(selected = sideOption == 1, onClick = { sideOption = 1 }, label = { Text("Černý") })
+                        FilterChip(selected = sideOption == 2, onClick = { sideOption = 2 }, label = { Text("Náhodně") })
+                    }
+
+                    Text("Síla šachového automatu:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (bd in BotDifficulty.entries) {
+                            val active = diff == bd
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { diff = bd }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = bd.titleCz,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp
+                                        )
+                                        Text(
+                                            text = bd.subtitleCz,
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Text(
+                                        text = "~${bd.approxElo}",
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Text("Šachové hodiny:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    for (tc in TimeControlPreset.entries) {
+                        FilterChip(
+                            selected = clock == tc,
+                            onClick = { clock = tc },
+                            label = { Text(tc.labelCz) }
+                        )
+                    }
+                }
+
+                HorizontalDivider()
+
+                Text("Vzhled šachovnice:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    for (pal in BoardPalette.entries) {
+                        FilterChip(
+                            selected = currentPalette == pal,
+                            onClick = { onPaletteChange(pal) },
+                            label = { Text(pal.labelCz) }
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Zobrazovat sloupec hodnocení (Eval Bar)", fontSize = 13.sp)
+                    Switch(checked = showEvalBar, onCheckedChange = onEvalBarToggle)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val chosenColor = when (sideOption) {
+                        0 -> PieceColor.WHITE
+                        1 -> PieceColor.BLACK
+                        else -> if (Random.nextBoolean()) PieceColor.WHITE else PieceColor.BLACK
+                    }
+                    onStartGame(mode, chosenColor, diff, clock)
+                }
+            ) {
+                Text("Spustit partii")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Zavřít")
+            }
+        }
+    )
+}
+
+@Composable
+private fun OnlineAccountAndLeaderboardDialog(
+    currentProfile: OnlinePlayerProfile?,
+    credentialBridge: CredentialBridge,
+    onProfileAuthenticated: (OnlinePlayerProfile, String) -> Unit,
+    onLogout: () -> Unit,
+    onDeleteAccount: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var nickInput by remember { mutableStateOf("") }
+    var secretInput by remember { mutableStateOf("") }
+    var authError by remember { mutableStateOf<String?>(null) }
+    var isWorking by remember { mutableStateOf(false) }
+    var confirmDeleteStep by remember { mutableStateOf(false) }
+    var leaderboard by remember { mutableStateOf<List<OnlinePlayerProfile>>(emptyList()) }
+    var loadingBoard by remember { mutableStateOf(true) }
+
+    LaunchedEffect(currentProfile) {
+        loadingBoard = true
+        leaderboard = ChessOnlineRepository.fetchLeaderboard(limit = 25)
+        loadingBoard = false
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Online ELO žebříček & účet", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (currentProfile == null) {
+                    Text(
+                        text = "Přihlas se nebo si vytvoř účet přezdívkou a PINem pro zápis tvého ELO do online tabulky.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    // Tlacitko Spravce hesel VYHRADNE pri credentialBridge.isSupported == true (Android)
+                    if (credentialBridge.isSupported) {
+                        OutlinedButton(
+                            onClick = {
+                                scope.launch {
+                                    val saved = credentialBridge.loadCredentials()
+                                    if (saved != null) {
+                                        nickInput = saved.first
+                                        secretInput = saved.second
+                                        authError = null
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("🔑 Vyplnit uložený účet")
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = nickInput,
+                        onValueChange = {
+                            nickInput = it
+                            authError = null
+                        },
+                        label = { Text("Přezdívka (3 až 20 znaků)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    OutlinedTextField(
+                        value = secretInput,
+                        onValueChange = {
+                            secretInput = it
+                            authError = null
+                        },
+                        label = { Text("Heslo nebo PIN (min. 4 znaky)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    if (authError != null) {
+                        Text(authError ?: "", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                    }
+
+                    Button(
+                        onClick = {
+                            if (isWorking) return@Button
+                            isWorking = true
+                            authError = null
+                            scope.launch {
+                                when (val res = ChessOnlineRepository.loginOrRegister(nickInput, secretInput)) {
+                                    is AccountActionResult.Success -> {
+                                        if (credentialBridge.isSupported) {
+                                            credentialBridge.saveCredentials(res.profile.nick, secretInput.trim())
+                                        }
+                                        onProfileAuthenticated(res.profile, secretInput.trim())
+                                        leaderboard = ChessOnlineRepository.fetchLeaderboard(limit = 25)
+                                    }
+                                    is AccountActionResult.Error -> {
+                                        authError = res.messageCz
+                                    }
+                                }
+                                isWorking = false
+                            }
+                        },
+                        enabled = !isWorking,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (isWorking) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text("Přihlásit / Registrovat účet")
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "${currentProfile.nick} • ${currentProfile.elo} ELO",
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 16.sp,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = "Výhry: ${currentProfile.wins} • Remízy: ${currentProfile.draws} • Prohry: ${currentProfile.losses}",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                confirmDeleteStep = false
+                                onLogout()
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Odhlásit")
+                        }
+
+                        if (!confirmDeleteStep) {
+                            OutlinedButton(
+                                onClick = { confirmDeleteStep = true },
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Default.DeleteForever, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Smazat účet")
+                            }
+                        } else {
+                            Button(
+                                onClick = {
+                                    confirmDeleteStep = false
+                                    onDeleteAccount()
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Potvrdit smazání")
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider()
+
+                Text("Top šachisté (Firebase ELO):", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                if (loadingBoard) {
+                    Box(modifier = Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                    }
+                } else if (leaderboard.isEmpty()) {
+                    Text(
+                        text = "Žebříček je zatím prázdný nebo jsi offline.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        leaderboard.forEachIndexed { index, entry ->
+                            val isMe = currentProfile?.nick?.equals(entry.nick, ignoreCase = true) == true
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isMe) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "${index + 1}. ${entry.nick}",
+                                        fontWeight = if (isMe) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                        fontSize = 13.sp,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = "${entry.wins}/${entry.draws}/${entry.losses}",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 8.dp)
+                                    )
+                                    Text(
+                                        text = "${entry.elo} ELO",
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 13.sp,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Zavřít")
+            }
+        }
+    )
+}
