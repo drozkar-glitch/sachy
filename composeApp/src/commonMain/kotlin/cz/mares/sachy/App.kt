@@ -217,11 +217,27 @@ private fun ChessSalonScreen(
         }
     }
 
-    fun cleanSubtitleLabel(raw: String): String {
-        return raw
-            .replace("Automat • ", "")
-            .replace("Hybridní automat připraven", "Královská partie")
-            .replace("Královský automat připraven", "Královská partie")
+    fun cleanSubtitleLabel(
+        raw: String,
+        forMode: PlayMode = playMode,
+        forDiff: BotDifficulty = difficulty
+    ): String {
+        val trimmed = raw.trim()
+        return when {
+            trimmed.startsWith("Offline KMP", ignoreCase = true) ||
+                trimmed.startsWith("Offline Engine", ignoreCase = true) ->
+                if (forMode == PlayMode.VS_AUTOMAT) "${forDiff.titleCz} • ${forDiff.approxElo} ELO" else "Královská partie"
+            trimmed.contains("Stockfish", ignoreCase = true) ||
+                trimmed.contains("Cloud", ignoreCase = true) ->
+                "Velmistr Cloud"
+            trimmed.contains("Syzygy", ignoreCase = true) ||
+                trimmed.contains("Tablebase", ignoreCase = true) ->
+                "Tabulky koncovek"
+            else -> trimmed
+                .replace("Automat • ", "")
+                .replace("Hybridní automat připraven", "Královská partie")
+                .replace("Královský automat připraven", "Královská partie")
+        }
     }
 
     fun persistCurrentSnapshot(
@@ -298,10 +314,19 @@ private fun ChessSalonScreen(
                         timePreset = snap.timePreset
                         whiteTimeMs = snap.whiteTimeMs
                         blackTimeMs = snap.blackTimeMs
-                        evalWhiteCp = snap.evalWhiteCp
-                        mateWhite = snap.mateWhite
+                        evalWhiteCp = when {
+                            snap.status == GameStatus.CHECKMATE_WHITE_WINS -> 999_999
+                            snap.status == GameStatus.CHECKMATE_BLACK_WINS -> -999_999
+                            snap.status.isFinished && snap.status.winner == null -> 0
+                            else -> snap.evalWhiteCp
+                        }
+                        mateWhite = if (snap.status.isFinished) null else snap.mateWhite
                         openingName = snap.openingName
-                        engineSourceLabel = cleanSubtitleLabel(snap.engineSourceLabel)
+                        engineSourceLabel = cleanSubtitleLabel(
+                            raw = snap.engineSourceLabel,
+                            forMode = snap.playMode,
+                            forDiff = snap.difficulty
+                        )
                         eloSettledForGame = snap.eloSettledForGame
                     }
                 }
@@ -375,7 +400,12 @@ private fun ChessSalonScreen(
         val reconstructed = OnlineRoomManager.reconstructGameFromRoom(room)
         val latest = reconstructed.states.last()
         val rawEval = PeSTOEvaluation.evaluateForSideToMove(latest)
-        val whiteEval = if (latest.sideToMove == PieceColor.WHITE) rawEval else -rawEval
+        val whiteEval = when {
+            reconstructed.status == GameStatus.CHECKMATE_WHITE_WINS -> 999_999
+            reconstructed.status == GameStatus.CHECKMATE_BLACK_WINS -> -999_999
+            reconstructed.status.isFinished && reconstructed.status.winner == null -> 0
+            else -> if (latest.sideToMove == PieceColor.WHITE) rawEval else -rawEval
+        }
 
         activeOnlineRoom = room
         settledOnlineGameNumber = if (reconstructed.status.isFinished) room.gameNumber else 0
@@ -510,10 +540,16 @@ private fun ChessSalonScreen(
         }
 
         val detectedOpening = OpeningBook.detectOpeningName(stateAfter) ?: openingName
-        val resolvedEval = evalAfterWhiteCp ?: run {
-            val raw = PeSTOEvaluation.evaluateForSideToMove(stateAfter)
-            if (stateAfter.sideToMove == PieceColor.WHITE) raw else -raw
+        val resolvedEval = when {
+            nextStatus == GameStatus.CHECKMATE_WHITE_WINS -> 999_999
+            nextStatus == GameStatus.CHECKMATE_BLACK_WINS -> -999_999
+            nextStatus.isFinished && nextStatus.winner == null -> 0
+            else -> evalAfterWhiteCp ?: run {
+                val raw = PeSTOEvaluation.evaluateForSideToMove(stateAfter)
+                if (stateAfter.sideToMove == PieceColor.WHITE) raw else -raw
+            }
         }
+        val resolvedMate = if (nextStatus.isFinished) null else mateAfterWhite
 
         statesHistory = updatedStates
         moves = updatedMoves
@@ -522,7 +558,7 @@ private fun ChessSalonScreen(
         whiteTimeMs = nextWhiteMs
         blackTimeMs = nextBlackMs
         evalWhiteCp = resolvedEval
-        mateWhite = mateAfterWhite
+        mateWhite = resolvedMate
         openingName = detectedOpening
         if (sourceInfo != null) {
             engineSourceLabel = cleanSubtitleLabel(sourceInfo)
@@ -582,7 +618,7 @@ private fun ChessSalonScreen(
                 snapWhiteMs = nextWhiteMs,
                 snapBlackMs = nextBlackMs,
                 snapEval = resolvedEval,
-                snapMate = mateAfterWhite,
+                snapMate = resolvedMate,
                 snapOpening = detectedOpening,
                 snapSource = engineSourceLabel
             )
@@ -663,7 +699,12 @@ private fun ChessSalonScreen(
                                 val rebuilt = OnlineRoomManager.reconstructGameFromRoom(remote)
                                 val latest = rebuilt.states.last()
                                 val rawEval = PeSTOEvaluation.evaluateForSideToMove(latest)
-                                val whiteEval = if (latest.sideToMove == PieceColor.WHITE) rawEval else -rawEval
+                                val whiteEval = when {
+                                    rebuilt.status == GameStatus.CHECKMATE_WHITE_WINS -> 999_999
+                                    rebuilt.status == GameStatus.CHECKMATE_BLACK_WINS -> -999_999
+                                    rebuilt.status.isFinished && rebuilt.status.winner == null -> 0
+                                    else -> if (latest.sideToMove == PieceColor.WHITE) rawEval else -rawEval
+                                }
                                 val lastRec = rebuilt.moves.lastOrNull()
 
                                 statesHistory = rebuilt.states
@@ -686,7 +727,12 @@ private fun ChessSalonScreen(
                                     else -> playSfx(ChessSoundEffect.MOVE)
                                 }
                             } else if (remote.resolvedStatus.isFinished && !status.isFinished) {
-                                status = remote.resolvedStatus
+                                val endRemote = remote.resolvedStatus
+                                status = endRemote
+                                if (endRemote.winner == null) {
+                                    evalWhiteCp = 0
+                                    mateWhite = null
+                                }
                                 whiteTimeMs = remote.whiteTimeMs
                                 blackTimeMs = remote.blackTimeMs
                                 playSfx(ChessSoundEffect.GAME_OVER)
@@ -1041,6 +1087,8 @@ private fun ChessSalonScreen(
                 if (accepted != null) {
                     activeOnlineRoom = accepted
                     status = GameStatus.DRAW_AGREED
+                    evalWhiteCp = 0
+                    mateWhite = null
                     playSfx(ChessSoundEffect.GAME_OVER)
                 }
             } else if (room.drawOfferBy.isBlank()) {
@@ -2040,7 +2088,6 @@ private fun NewGameSettingsDialog(
                 )
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // 1. Pevna hlavicka okna
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2063,7 +2110,6 @@ private fun NewGameSettingsDialog(
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                // 2. Prehledny posuvny obsah v mrizce (bez orezavani do stran)
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -2072,7 +2118,6 @@ private fun NewGameSettingsDialog(
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Vzhled Den / Noc
                     Text(
                         text = "Režim vzhledu (Den / Noc):",
                         style = MaterialTheme.typography.labelLarge,
@@ -2105,7 +2150,6 @@ private fun NewGameSettingsDialog(
                         )
                     }
 
-                    // Styl figur
                     Text(
                         text = "Styl šachových figur:",
                         style = MaterialTheme.typography.labelLarge,
@@ -2125,7 +2169,6 @@ private fun NewGameSettingsDialog(
                         }
                     }
 
-                    // Provedeni sachovnice (Auto Den/Noc + mrizka 2x2)
                     Text(
                         text = "Provedení šachovnice:",
                         style = MaterialTheme.typography.labelLarge,
@@ -2158,7 +2201,6 @@ private fun NewGameSettingsDialog(
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                    // Herni rezim (3 rovnomerne sloupce)
                     Text(
                         text = "Herní režim:",
                         style = MaterialTheme.typography.labelLarge,
@@ -2238,7 +2280,6 @@ private fun NewGameSettingsDialog(
                                 )
                             }
 
-                            // Uroven soupere v kompaktni mrizce 2x3 + cely popis vybraneho bota
                             Text(
                                 text = "Úroveň soupeře:",
                                 style = MaterialTheme.typography.labelLarge,
@@ -2284,7 +2325,6 @@ private fun NewGameSettingsDialog(
                             }
                         }
 
-                        // Sachove hodiny v mrizce 3x2 (vsech 6 voleb viditelnych najednou)
                         Text(
                             text = "Šachové hodiny:",
                             style = MaterialTheme.typography.labelLarge,
@@ -2332,7 +2372,6 @@ private fun NewGameSettingsDialog(
                     }
                 }
 
-                // 3. Pevna paticka s tlacitky oddelena linkou
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                 Row(
@@ -2460,32 +2499,48 @@ private fun PlayerBannerCard(
                         }
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(1.dp)
-                    ) {
-                        val enemyColor = color.opposite
-                        for (cap in capturedPieces.take(12)) {
-                            SinglePieceIcon(
-                                pieceType = cap,
-                                pieceColor = enemyColor,
-                                pieceStyle = pieceStyle,
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
-                        if (materialAdvantage > 0) {
-                            Spacer(Modifier.width(5.dp))
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer
-                            ) {
-                                Text(
-                                    text = "+$materialAdvantage",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                )
+                    if (capturedPieces.isNotEmpty() || materialAdvantage > 0) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (capturedPieces.isNotEmpty()) {
+                                val enemyColor = color.opposite
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f, fill = false)
+                                        .horizontalScroll(rememberScrollState()),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(1.dp)
+                                ) {
+                                    for (cap in capturedPieces) {
+                                        SinglePieceIcon(
+                                            pieceType = cap,
+                                            pieceColor = enemyColor,
+                                            pieceStyle = pieceStyle,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            if (materialAdvantage > 0) {
+                                if (capturedPieces.isNotEmpty()) {
+                                    Spacer(Modifier.width(5.dp))
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer
+                                ) {
+                                    Text(
+                                        text = "+$materialAdvantage",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        softWrap = false,
+                                        maxLines = 1,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                }
                             }
                         }
                     }

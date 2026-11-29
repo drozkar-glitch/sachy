@@ -29,9 +29,9 @@ actual suspend fun platformHttpRequest(
 
     val request = NSMutableURLRequest.requestWithURL(nsUrl).apply {
         HTTPMethod = method
-        timeoutInterval = timeoutMs.toDouble() / 1000.0
+        setTimeoutInterval(timeoutMs.toDouble() / 1000.0)
         setValue("application/json", forHTTPHeaderField = "Accept")
-        setValue("SachovyAutomat/1.0 (cz.mares.sachy)", forHTTPHeaderField = "User-Agent")
+        setValue("SachyPM/1.0 (cz.mares.sachy)", forHTTPHeaderField = "User-Agent")
         if (body != null) {
             setValue("$contentType; charset=utf-8", forHTTPHeaderField = "Content-Type")
             val nsBody = NSString.create(string = body).dataUsingEncoding(NSUTF8StringEncoding)

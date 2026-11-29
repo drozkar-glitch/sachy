@@ -296,7 +296,7 @@ data class EngineDecision(
     val mateInMovesWhite: Int? = null,
     val depth: Int = 0,
     val nodes: Long = 0L,
-    val sourceLabel: String = "Offline Engine",
+    val sourceLabel: String = "Královská partie",
     val openingName: String? = null,
     val principalVariationCz: String = ""
 )
@@ -340,6 +340,9 @@ class ChessGameState(
 }
 
 fun formatEvalLabel(evalWhiteCp: Int, mateWhite: Int? = null): String {
+    if (abs(evalWhiteCp) >= 950_000) {
+        return "MAT"
+    }
     if (mateWhite != null && mateWhite != 0) {
         val sign = if (mateWhite > 0) "+" else "-"
         return "${sign}M${abs(mateWhite)}"
