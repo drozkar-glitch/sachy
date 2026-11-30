@@ -1192,11 +1192,22 @@ private fun ChessSalonScreen(
         if (playerSide == PieceColor.WHITE) it.rematchBlack else it.rematchWhite
     } ?: false
 
+    val headerSubtitleText = when {
+        openingName != null -> if (playMode == PlayMode.ONLINE_TABLE && currentRoom != null) {
+            "#${currentRoom.roomId} • $openingName"
+        } else {
+            openingName
+        }
+        playMode == PlayMode.ONLINE_TABLE && currentRoom != null -> "Stůl #${currentRoom.roomId}"
+        status.isFinished -> "Konec (${status.pgnResult})"
+        else -> "Tah ${(moves.size / 2) + 1} • ${displayedState.sideToMove.titleCz}"
+    }
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isWideLayout = maxWidth > 680.dp || maxWidth > maxHeight * 1.12f
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // Kralovska horni lista Šachy PM
+            // Kralovska horni lista Šachy PM (kompaktni bez duplicitniho ELO)
             Surface(
                 tonalElevation = 4.dp,
                 color = MaterialTheme.colorScheme.surface,
@@ -1206,7 +1217,7 @@ private fun ChessSalonScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -1216,7 +1227,7 @@ private fun ChessSalonScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(32.dp)
+                                    .size(30.dp)
                                     .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.primaryContainer)
                                     .border(1.dp, MaterialTheme.colorScheme.primary, CircleShape),
@@ -1226,31 +1237,32 @@ private fun ChessSalonScreen(
                                     pieceType = PieceType.KING,
                                     pieceColor = PieceColor.WHITE,
                                     pieceStyle = PieceVisualStyle.ROYAL_3D,
-                                    modifier = Modifier.size(24.dp)
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
                             Spacer(modifier = Modifier.width(7.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "Šachy PM",
-                                    style = MaterialTheme.typography.titleMedium,
+                                    fontSize = 15.sp,
+                                    lineHeight = 17.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     softWrap = false,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Text(
-                                    text = if (playMode == PlayMode.ONLINE_TABLE && currentRoom != null) {
-                                        openingName?.let { "#${currentRoom.roomId} • $it" } ?: engineSourceLabel
-                                    } else {
-                                        openingName ?: engineSourceLabel
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    softWrap = false,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                if (!headerSubtitleText.isNullOrBlank()) {
+                                    Text(
+                                        text = headerSubtitleText,
+                                        fontSize = 10.5.sp,
+                                        lineHeight = 12.sp,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        softWrap = false,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
 
@@ -1259,10 +1271,10 @@ private fun ChessSalonScreen(
                             horizontalArrangement = Arrangement.spacedBy(1.dp)
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(9.dp),
+                                shape = RoundedCornerShape(8.dp),
                                 color = MaterialTheme.colorScheme.primaryContainer,
                                 modifier = Modifier
-                                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f), RoundedCornerShape(9.dp))
+                                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
                                     .clickable {
                                         val nextStyle = if (pieceStyle == PieceVisualStyle.ROYAL_3D) {
                                             PieceVisualStyle.CLASSIC_2D
@@ -1286,7 +1298,7 @@ private fun ChessSalonScreen(
 
                             IconButton(
                                 onClick = ::openOnlineFlow,
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(34.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Public,
@@ -1296,26 +1308,26 @@ private fun ChessSalonScreen(
                                     } else {
                                         LocalContentColor.current
                                     },
-                                    modifier = Modifier.size(21.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
 
                             IconButton(
                                 onClick = { showNewGameDialog = true },
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(34.dp)
                             ) {
-                                Icon(Icons.Default.Tune, contentDescription = "Nastavení partie", modifier = Modifier.size(21.dp))
+                                Icon(Icons.Default.Tune, contentDescription = "Nastavení partie", modifier = Modifier.size(20.dp))
                             }
 
                             IconButton(
                                 onClick = { showAccountDialog = true },
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(34.dp)
                             ) {
                                 Icon(
                                     imageVector = if (playerProfile != null) Icons.Default.EmojiEvents else Icons.Default.Person,
                                     contentDescription = "Online ELO žebříček",
                                     tint = if (playerProfile != null) MaterialTheme.colorScheme.primary else LocalContentColor.current,
-                                    modifier = Modifier.size(21.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
 
@@ -1324,12 +1336,12 @@ private fun ChessSalonScreen(
                                     soundEnabled = !soundEnabled
                                     kvStore.putString("sound_on", if (soundEnabled) "1" else "0")
                                 },
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(34.dp)
                             ) {
                                 Icon(
                                     imageVector = if (soundEnabled) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
                                     contentDescription = "Zvuk",
-                                    modifier = Modifier.size(21.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
@@ -1359,16 +1371,18 @@ private fun ChessSalonScreen(
                     color = MaterialTheme.colorScheme.primaryContainer,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 3.dp)
-                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f), RoundedCornerShape(10.dp)),
-                    shape = RoundedCornerShape(10.dp)
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f), RoundedCornerShape(9.dp)),
+                    shape = RoundedCornerShape(9.dp)
                 ) {
                     Text(
                         text = statusToast ?: "",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
             }
@@ -1378,18 +1392,18 @@ private fun ChessSalonScreen(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     BoxWithConstraints(
                         modifier = Modifier
-                            .weight(1.14f)
+                            .weight(1.16f)
                             .fillMaxHeight(),
                         contentAlignment = Alignment.Center
                     ) {
-                        val evalWidth = if (effectiveShowEvalBar) 32.dp else 0.dp
-                        val availW = (maxWidth - evalWidth - 8.dp).coerceAtLeast(180.dp)
+                        val evalWidth = if (effectiveShowEvalBar) 30.dp else 0.dp
+                        val availW = (maxWidth - evalWidth - 6.dp).coerceAtLeast(180.dp)
                         val boardSide = minOf(availW, maxHeight).coerceAtLeast(180.dp)
 
                         Row(
@@ -1402,7 +1416,7 @@ private fun ChessSalonScreen(
                                     mateWhite = mateWhite,
                                     flipped = boardFlipped,
                                     modifier = Modifier
-                                        .width(28.dp)
+                                        .width(24.dp)
                                         .height(boardSide)
                                 )
                             }
@@ -1543,79 +1557,88 @@ private fun ChessSalonScreen(
                     }
                 }
             } else {
+                // Rezim na vysku: 1:1 sachovnice na plnou sirku telefonu + vodorovny Eval Bar nad ni
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                        .fillMaxWidth(),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    if (isWaitingOnlineHost && currentRoom != null) {
-                        OnlineWaitingBanner(
-                            room = currentRoom,
-                            myColor = playerSide,
-                            onCopyCode = {
-                                clipboard.setText(AnnotatedString(currentRoom.roomId))
-                                statusToast = "Kód stolu ${currentRoom.roomId} zkopírován"
-                            },
-                            onCancelRoom = {
-                                startNewLocalGame(newMode = PlayMode.VS_AUTOMAT)
-                                statusToast = "Čekající online stůl byl zrušen"
-                            }
-                        )
-                        Spacer(Modifier.height(3.dp))
-                    }
-
-                    if (hasPendingDrawBanner && currentRoom != null) {
-                        OnlineDrawOfferBanner(
-                            offeredByMe = currentRoom.drawOfferBy == playerSide.name,
-                            onAcceptDraw = ::handleOfferOrAcceptDrawOnline,
-                            onDeclineDraw = {
-                                scope.launch {
-                                    OnlineRoomManager.declineDraw(currentRoom.roomId)
-                                    activeOnlineRoom = currentRoom.copy(drawOfferBy = "")
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        if (isWaitingOnlineHost && currentRoom != null) {
+                            OnlineWaitingBanner(
+                                room = currentRoom,
+                                myColor = playerSide,
+                                onCopyCode = {
+                                    clipboard.setText(AnnotatedString(currentRoom.roomId))
+                                    statusToast = "Kód stolu ${currentRoom.roomId} zkopírován"
+                                },
+                                onCancelRoom = {
+                                    startNewLocalGame(newMode = PlayMode.VS_AUTOMAT)
+                                    statusToast = "Čekající online stůl byl zrušen"
                                 }
-                            }
+                            )
+                        }
+
+                        if (hasPendingDrawBanner && currentRoom != null) {
+                            OnlineDrawOfferBanner(
+                                offeredByMe = currentRoom.drawOfferBy == playerSide.name,
+                                onAcceptDraw = ::handleOfferOrAcceptDrawOnline,
+                                onDeclineDraw = {
+                                    scope.launch {
+                                        OnlineRoomManager.declineDraw(currentRoom.roomId)
+                                        activeOnlineRoom = currentRoom.copy(drawOfferBy = "")
+                                    }
+                                }
+                            )
+                        }
+
+                        PlayerBannerCard(
+                            title = sideLabel(topSide),
+                            color = topSide,
+                            pieceStyle = pieceStyle,
+                            isTurn = !status.isFinished && displayedState.sideToMove == topSide && !isWaitingOnlineHost,
+                            isThinking = isBotThinking && liveState.sideToMove == topSide,
+                            hasClock = timePreset.hasClock,
+                            clockMs = if (topSide == PieceColor.WHITE) whiteTimeMs else blackTimeMs,
+                            capturedPieces = if (topSide == PieceColor.WHITE) materialSummary.capturedByWhite else materialSummary.capturedByBlack,
+                            materialAdvantage = if (topSide == PieceColor.WHITE) materialSummary.whiteMaterialDiffPawns else -materialSummary.whiteMaterialDiffPawns
                         )
-                        Spacer(Modifier.height(3.dp))
                     }
 
-                    PlayerBannerCard(
-                        title = sideLabel(topSide),
-                        color = topSide,
-                        pieceStyle = pieceStyle,
-                        isTurn = !status.isFinished && displayedState.sideToMove == topSide && !isWaitingOnlineHost,
-                        isThinking = isBotThinking && liveState.sideToMove == topSide,
-                        hasClock = timePreset.hasClock,
-                        clockMs = if (topSide == PieceColor.WHITE) whiteTimeMs else blackTimeMs,
-                        capturedPieces = if (topSide == PieceColor.WHITE) materialSummary.capturedByWhite else materialSummary.capturedByBlack,
-                        materialAdvantage = if (topSide == PieceColor.WHITE) materialSummary.whiteMaterialDiffPawns else -materialSummary.whiteMaterialDiffPawns
-                    )
-
+                    // Stredova oblast se striktnim ctvercem 1:1 roztazenym pres celou sirku displeje
                     BoxWithConstraints(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
-                            .padding(vertical = 4.dp),
+                            .padding(horizontal = 2.dp, vertical = 1.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        val evalW = if (effectiveShowEvalBar) 30.dp else 0.dp
-                        val maxBoardW = (maxWidth - evalW - 6.dp).coerceAtLeast(160.dp)
-                        val boardSide = minOf(maxBoardW, maxHeight).coerceAtLeast(160.dp)
+                        val evalBarHeight = 18.dp
+                        val evalBarSpacing = 3.dp
+                        val extraEvalH = if (effectiveShowEvalBar) (evalBarHeight + evalBarSpacing) else 0.dp
+                        val availH = (maxHeight - extraEvalH).coerceAtLeast(160.dp)
+                        val boardSide = minOf(maxWidth, availH).coerceAtLeast(160.dp)
 
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
                         ) {
                             if (effectiveShowEvalBar) {
-                                EvaluationBar(
+                                HorizontalEvaluationBar(
                                     evalWhiteCp = evalWhiteCp,
                                     mateWhite = mateWhite,
                                     flipped = boardFlipped,
                                     modifier = Modifier
-                                        .width(26.dp)
-                                        .height(boardSide)
+                                        .width(boardSide)
+                                        .height(evalBarHeight)
                                 )
+                                Spacer(modifier = Modifier.height(evalBarSpacing))
                             }
                             InteractiveChessBoard(
                                 state = displayedState,
@@ -1633,79 +1656,87 @@ private fun ChessSalonScreen(
                         }
                     }
 
-                    PlayerBannerCard(
-                        title = sideLabel(bottomSide),
-                        color = bottomSide,
-                        pieceStyle = pieceStyle,
-                        isTurn = !status.isFinished && displayedState.sideToMove == bottomSide && !isWaitingOnlineHost,
-                        isThinking = isBotThinking && liveState.sideToMove == bottomSide,
-                        hasClock = timePreset.hasClock,
-                        clockMs = if (bottomSide == PieceColor.WHITE) whiteTimeMs else blackTimeMs,
-                        capturedPieces = if (bottomSide == PieceColor.WHITE) materialSummary.capturedByWhite else materialSummary.capturedByBlack,
-                        materialAdvantage = if (bottomSide == PieceColor.WHITE) materialSummary.whiteMaterialDiffPawns else -materialSummary.whiteMaterialDiffPawns
-                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        PlayerBannerCard(
+                            title = sideLabel(bottomSide),
+                            color = bottomSide,
+                            pieceStyle = pieceStyle,
+                            isTurn = !status.isFinished && displayedState.sideToMove == bottomSide && !isWaitingOnlineHost,
+                            isThinking = isBotThinking && liveState.sideToMove == bottomSide,
+                            hasClock = timePreset.hasClock,
+                            clockMs = if (bottomSide == PieceColor.WHITE) whiteTimeMs else blackTimeMs,
+                            capturedPieces = if (bottomSide == PieceColor.WHITE) materialSummary.capturedByWhite else materialSummary.capturedByBlack,
+                            materialAdvantage = if (bottomSide == PieceColor.WHITE) materialSummary.whiteMaterialDiffPawns else -materialSummary.whiteMaterialDiffPawns
+                        )
 
-                    CompactMoveStripAndStatus(
-                        status = status,
-                        playMode = playMode,
-                        moves = moves,
-                        viewingPly = viewingPly,
-                        principalVariationCz = principalVariationCz,
-                        lastEloBanner = lastEloChangeBanner,
-                        myRematchRequested = myRematchRequested,
-                        oppRematchRequested = oppRematchRequested,
-                        onSelectPly = { viewingPly = it },
-                        onNewGameClick = {
-                            if (playMode == PlayMode.ONLINE_TABLE) {
-                                openOnlineFlow()
-                            } else {
-                                showNewGameDialog = true
-                            }
-                        },
-                        onRematchClick = ::handleRequestOnlineRematch
-                    )
+                        CompactMoveStripAndStatus(
+                            status = status,
+                            playMode = playMode,
+                            moves = moves,
+                            viewingPly = viewingPly,
+                            principalVariationCz = principalVariationCz,
+                            lastEloBanner = lastEloChangeBanner,
+                            myRematchRequested = myRematchRequested,
+                            oppRematchRequested = oppRematchRequested,
+                            onSelectPly = { viewingPly = it },
+                            onNewGameClick = {
+                                if (playMode == PlayMode.ONLINE_TABLE) {
+                                    openOnlineFlow()
+                                } else {
+                                    showNewGameDialog = true
+                                }
+                            },
+                            onRematchClick = ::handleRequestOnlineRematch
+                        )
 
-                    RoyalActionToolbarRow(
-                        isOnlineMode = playMode == PlayMode.ONLINE_TABLE,
-                        canHint = playMode != PlayMode.ONLINE_TABLE && !status.isFinished && !isBotThinking && !isHintCalculating,
-                        isHintLoading = isHintCalculating,
-                        canOfferDraw = playMode == PlayMode.ONLINE_TABLE &&
-                            currentRoom?.stage == OnlineRoomData.STAGE_PLAYING &&
-                            !status.isFinished &&
-                            moves.size >= 2 &&
-                            currentRoom.drawOfferBy != playerSide.name,
-                        incomingDrawOffer = currentRoom?.drawOfferBy?.let { it.isNotBlank() && it != playerSide.name } ?: false,
-                        canResign = !status.isFinished && (
-                            (playMode == PlayMode.ONLINE_TABLE && currentRoom?.stage == OnlineRoomData.STAGE_PLAYING) ||
-                                (playMode != PlayMode.ONLINE_TABLE && moves.isNotEmpty())
-                            ),
-                        onPrimaryLeft = {
-                            if (playMode == PlayMode.ONLINE_TABLE) {
-                                openOnlineFlow()
-                            } else {
-                                showNewGameDialog = true
-                            }
-                        },
-                        onHintOrDraw = {
-                            if (playMode == PlayMode.ONLINE_TABLE) {
-                                handleOfferOrAcceptDrawOnline()
-                            } else {
-                                requestCoachHint()
-                            }
-                        },
-                        onFlip = { manualFlip = !manualFlip },
-                        onResign = { showResignConfirmDialog = true }
-                    )
+                        RoyalActionToolbarRow(
+                            isOnlineMode = playMode == PlayMode.ONLINE_TABLE,
+                            canHint = playMode != PlayMode.ONLINE_TABLE && !status.isFinished && !isBotThinking && !isHintCalculating,
+                            isHintLoading = isHintCalculating,
+                            canOfferDraw = playMode == PlayMode.ONLINE_TABLE &&
+                                currentRoom?.stage == OnlineRoomData.STAGE_PLAYING &&
+                                !status.isFinished &&
+                                moves.size >= 2 &&
+                                currentRoom.drawOfferBy != playerSide.name,
+                            incomingDrawOffer = currentRoom?.drawOfferBy?.let { it.isNotBlank() && it != playerSide.name } ?: false,
+                            canResign = !status.isFinished && (
+                                (playMode == PlayMode.ONLINE_TABLE && currentRoom?.stage == OnlineRoomData.STAGE_PLAYING) ||
+                                    (playMode != PlayMode.ONLINE_TABLE && moves.isNotEmpty())
+                                ),
+                            onPrimaryLeft = {
+                                if (playMode == PlayMode.ONLINE_TABLE) {
+                                    openOnlineFlow()
+                                } else {
+                                    showNewGameDialog = true
+                                }
+                            },
+                            onHintOrDraw = {
+                                if (playMode == PlayMode.ONLINE_TABLE) {
+                                    handleOfferOrAcceptDrawOnline()
+                                } else {
+                                    requestCoachHint()
+                                }
+                            },
+                            onFlip = { manualFlip = !manualFlip },
+                            onResign = { showResignConfirmDialog = true }
+                        )
+                    }
                 }
             }
 
             Text(
                 text = "© 2026 Created by Pavel Mareš",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                fontSize = 10.sp,
+                lineHeight = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f),
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
-                    .padding(bottom = 4.dp, top = 2.dp)
+                    .padding(bottom = 2.dp, top = 1.dp)
             )
         }
     }
@@ -2362,7 +2393,7 @@ private fun NewGameSettingsDialog(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Sloupec převahy (mimo online hru)",
+                                text = "Lišta převahy (mimo online hru)",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.weight(1f)
@@ -2440,21 +2471,21 @@ private fun PlayerBannerCard(
     )
 
     Surface(
-        shape = RoundedCornerShape(15.dp),
-        tonalElevation = if (isTurn) 5.dp else 1.dp,
+        shape = RoundedCornerShape(12.dp),
+        tonalElevation = if (isTurn) 4.dp else 1.dp,
         color = if (isTurn) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
         modifier = Modifier
             .fillMaxWidth()
             .border(
-                width = if (isTurn) 1.8.dp else 1.dp,
+                width = if (isTurn) 1.6.dp else 1.dp,
                 brush = if (isTurn) activeBorderBrush else idleBorderBrush,
-                shape = RoundedCornerShape(15.dp)
+                shape = RoundedCornerShape(12.dp)
             )
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -2464,7 +2495,7 @@ private fun PlayerBannerCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(28.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                         .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), CircleShape),
@@ -2474,15 +2505,16 @@ private fun PlayerBannerCard(
                         pieceType = PieceType.KNIGHT,
                         pieceColor = color,
                         pieceStyle = pieceStyle,
-                        modifier = Modifier.size(25.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                 }
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(7.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = title,
-                            style = MaterialTheme.typography.bodyMedium,
+                            fontSize = 13.sp,
+                            lineHeight = 15.sp,
                             fontWeight = FontWeight.Bold,
                             softWrap = false,
                             maxLines = 1,
@@ -2490,11 +2522,11 @@ private fun PlayerBannerCard(
                             modifier = Modifier.weight(1f, fill = false)
                         )
                         if (isThinking) {
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(5.dp))
                             CircularProgressIndicator(
-                                strokeWidth = 2.dp,
+                                strokeWidth = 1.8.dp,
                                 color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(13.dp)
+                                modifier = Modifier.size(12.dp)
                             )
                         }
                     }
@@ -2518,27 +2550,28 @@ private fun PlayerBannerCard(
                                             pieceType = cap,
                                             pieceColor = enemyColor,
                                             pieceStyle = pieceStyle,
-                                            modifier = Modifier.size(13.dp)
+                                            modifier = Modifier.size(12.dp)
                                         )
                                     }
                                 }
                             }
                             if (materialAdvantage > 0) {
                                 if (capturedPieces.isNotEmpty()) {
-                                    Spacer(Modifier.width(5.dp))
+                                    Spacer(Modifier.width(4.dp))
                                 }
                                 Surface(
-                                    shape = RoundedCornerShape(6.dp),
+                                    shape = RoundedCornerShape(5.dp),
                                     color = MaterialTheme.colorScheme.primaryContainer
                                 ) {
                                     Text(
                                         text = "+$materialAdvantage",
-                                        fontSize = 10.sp,
+                                        fontSize = 9.5.sp,
+                                        lineHeight = 11.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         softWrap = false,
                                         maxLines = 1,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                                     )
                                 }
                             }
@@ -2551,7 +2584,7 @@ private fun PlayerBannerCard(
                 Spacer(modifier = Modifier.width(6.dp))
                 val lowTime = clockMs < 20_000L
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(9.dp),
                     color = when {
                         lowTime && isTurn -> Color(0xFFDC2626)
                         isTurn -> MaterialTheme.colorScheme.primary
@@ -2562,7 +2595,8 @@ private fun PlayerBannerCard(
                         text = formatClockMillis(clockMs),
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 14.sp,
+                        fontSize = 13.sp,
+                        lineHeight = 15.sp,
                         softWrap = false,
                         maxLines = 1,
                         color = when {
@@ -2570,7 +2604,7 @@ private fun PlayerBannerCard(
                             isTurn -> MaterialTheme.colorScheme.onPrimary
                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                         },
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
             }
@@ -2594,20 +2628,20 @@ private fun CompactMoveStripAndStatus(
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         if (status.isFinished) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(10.dp),
                 color = MaterialTheme.colorScheme.primaryContainer,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(10.dp))
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -2615,7 +2649,10 @@ private fun CompactMoveStripAndStatus(
                         Text(
                             text = status.titleCz,
                             fontWeight = FontWeight.ExtraBold,
-                            style = MaterialTheme.typography.bodyMedium,
+                            fontSize = 12.5.sp,
+                            lineHeight = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                         Text(
@@ -2623,33 +2660,64 @@ private fun CompactMoveStripAndStatus(
                                 playMode == PlayMode.ONLINE_TABLE && oppRematchRequested && !myRematchRequested ->
                                     "Soupeř tě vyzývá k odvetě!"
                                 playMode == PlayMode.ONLINE_TABLE && myRematchRequested ->
-                                    "Čekám na potvrzení odvety soupeřem…"
+                                    "Čekám na potvrzení odvety…"
                                 else -> lastEloBanner ?: status.subtitleCz
                             },
-                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 10.5.sp,
+                            lineHeight = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
 
+                    Spacer(Modifier.width(6.dp))
+
                     if (playMode == PlayMode.ONLINE_TABLE) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             Button(
                                 onClick = onRematchClick,
                                 enabled = !myRematchRequested,
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp),
+                                modifier = Modifier.height(32.dp)
                             ) {
-                                Text(if (oppRematchRequested) "Přijmout odvetu" else "Odveta", fontSize = 11.sp)
+                                Text(
+                                    text = if (oppRematchRequested) "Přijmout" else "Odveta",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    softWrap = false,
+                                    maxLines = 1
+                                )
                             }
                             OutlinedButton(
                                 onClick = onNewGameClick,
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp),
+                                modifier = Modifier.height(32.dp)
                             ) {
-                                Text("Salon", fontSize = 11.sp)
+                                Text(
+                                    text = "Salon",
+                                    fontSize = 11.sp,
+                                    softWrap = false,
+                                    maxLines = 1
+                                )
                             }
                         }
                     } else {
-                        Button(onClick = onNewGameClick) {
-                            Text("Nová partie")
+                        Button(
+                            onClick = onNewGameClick,
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 11.dp, vertical = 0.dp),
+                            modifier = Modifier.height(32.dp)
+                        ) {
+                            Text(
+                                text = "Nová partie",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                softWrap = false,
+                                maxLines = 1
+                            )
                         }
                     }
                 }
@@ -2657,24 +2725,28 @@ private fun CompactMoveStripAndStatus(
         }
 
         Surface(
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(10.dp),
             color = MaterialTheme.colorScheme.surface,
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
                     onClick = { onSelectPly((viewingPly - 1).coerceAtLeast(0)) },
                     enabled = viewingPly > 0,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(28.dp)
                 ) {
-                    Icon(Icons.Default.ChevronLeft, contentDescription = "Náhled předchozího tahu")
+                    Icon(
+                        Icons.Default.ChevronLeft,
+                        contentDescription = "Náhled předchozího tahu",
+                        modifier = Modifier.size(19.dp)
+                    )
                 }
 
                 val scrollState = rememberScrollState()
@@ -2687,7 +2759,7 @@ private fun CompactMoveStripAndStatus(
                         .weight(1f)
                         .horizontalScroll(scrollState),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     if (moves.isEmpty()) {
                         Text(
@@ -2696,11 +2768,11 @@ private fun CompactMoveStripAndStatus(
                                 principalVariationCz.isNotBlank() -> "Rádce: $principalVariationCz"
                                 else -> "Dotkni se figury a zahaj královskou partii"
                             },
-                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             softWrap = false,
                             maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 6.dp)
+                            modifier = Modifier.padding(horizontal = 4.dp)
                         )
                     } else {
                         for (idx in moves.indices) {
@@ -2708,17 +2780,17 @@ private fun CompactMoveStripAndStatus(
                             val prefix = if (idx % 2 == 0) "${(idx / 2) + 1}." else ""
                             val selected = viewingPly == ply
                             Surface(
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(6.dp),
                                 color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                                 modifier = Modifier.clickable { onSelectPly(ply) }
                             ) {
                                 Text(
                                     text = "$prefix${moves[idx].sanCz}",
-                                    fontSize = 12.sp,
+                                    fontSize = 11.5.sp,
                                     softWrap = false,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                     color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                                 )
                             }
                         }
@@ -2728,9 +2800,13 @@ private fun CompactMoveStripAndStatus(
                 IconButton(
                     onClick = { onSelectPly((viewingPly + 1).coerceAtMost(moves.size)) },
                     enabled = viewingPly < moves.size,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(28.dp)
                 ) {
-                    Icon(Icons.Default.ChevronRight, contentDescription = "Náhled dalšího tahu")
+                    Icon(
+                        Icons.Default.ChevronRight,
+                        contentDescription = "Náhled dalšího tahu",
+                        modifier = Modifier.size(19.dp)
+                    )
                 }
             }
         }
@@ -2907,26 +2983,26 @@ private fun RoyalActionToolbarRow(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         FilledTonalButton(
             onClick = onPrimaryLeft,
-            shape = RoundedCornerShape(14.dp),
-            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+            shape = RoundedCornerShape(11.dp),
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
             modifier = Modifier
                 .weight(1f)
-                .heightIn(min = 52.dp)
+                .height(40.dp)
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
             ) {
                 Icon(
                     imageVector = if (isOnlineMode) Icons.Default.Public else Icons.Default.Refresh,
                     contentDescription = null,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(15.dp)
                 )
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.width(4.dp))
                 Text(
                     text = if (isOnlineMode) "Salon" else "Nová",
                     fontSize = 11.sp,
@@ -2940,33 +3016,33 @@ private fun RoyalActionToolbarRow(
         Button(
             onClick = onHintOrDraw,
             enabled = if (isOnlineMode) canOfferDraw else canHint,
-            shape = RoundedCornerShape(14.dp),
-            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+            shape = RoundedCornerShape(11.dp),
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
             modifier = Modifier
                 .weight(1f)
-                .heightIn(min = 52.dp)
+                .height(40.dp)
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
             ) {
                 if (!isOnlineMode && isHintLoading) {
                     CircularProgressIndicator(
                         strokeWidth = 2.dp,
                         color = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(14.dp)
                     )
                 } else {
                     Icon(
                         imageVector = if (isOnlineMode) Icons.Default.Handshake else Icons.Default.AutoAwesome,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 }
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.width(4.dp))
                 Text(
                     text = when {
-                        isOnlineMode && incomingDrawOffer -> "Přijmout"
+                        isOnlineMode && incomingDrawOffer -> "Smír ✓"
                         isOnlineMode -> "Smír"
                         else -> "Rádce"
                     },
@@ -2980,18 +3056,18 @@ private fun RoyalActionToolbarRow(
 
         FilledTonalButton(
             onClick = onFlip,
-            shape = RoundedCornerShape(14.dp),
-            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+            shape = RoundedCornerShape(11.dp),
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
             modifier = Modifier
                 .weight(1f)
-                .heightIn(min = 52.dp)
+                .height(40.dp)
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
             ) {
-                Icon(Icons.Default.SwapVert, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.height(2.dp))
+                Icon(Icons.Default.SwapVert, contentDescription = null, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(4.dp))
                 Text(
                     text = "Otočit",
                     fontSize = 11.sp,
@@ -3005,18 +3081,18 @@ private fun RoyalActionToolbarRow(
         OutlinedButton(
             onClick = onResign,
             enabled = canResign,
-            shape = RoundedCornerShape(14.dp),
-            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+            shape = RoundedCornerShape(11.dp),
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
             modifier = Modifier
                 .weight(1f)
-                .heightIn(min = 52.dp)
+                .height(40.dp)
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
             ) {
-                Icon(Icons.Default.Flag, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.height(2.dp))
+                Icon(Icons.Default.Flag, contentDescription = null, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(4.dp))
                 Text(
                     text = "Vzdát",
                     fontSize = 11.sp,

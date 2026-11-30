@@ -8,10 +8,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,6 +46,8 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
+
+private const val BOARD_FRAME_RATIO = 0.040f
 
 data class RoyalBoardThemeColors(
     val frameOuter: Color,
@@ -252,6 +256,81 @@ fun EvaluationBar(
 }
 
 @Composable
+fun HorizontalEvaluationBar(
+    evalWhiteCp: Int,
+    mateWhite: Int?,
+    flipped: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val whiteFractionTarget = when {
+        mateWhite != null && mateWhite > 0 -> 0.98f
+        mateWhite != null && mateWhite < 0 -> 0.02f
+        evalWhiteCp >= 890_000 -> 0.98f
+        evalWhiteCp <= -890_000 -> 0.02f
+        else -> {
+            val clamped = evalWhiteCp.coerceIn(-1200, 1200) / 1200f
+            (0.5f + 0.46f * clamped).coerceIn(0.04f, 0.96f)
+        }
+    }
+
+    val animatedWhite by animateFloatAsState(
+        targetValue = whiteFractionTarget,
+        animationSpec = tween(durationMillis = 380)
+    )
+
+    val leftIsWhite = !flipped
+    val leftFraction = if (leftIsWhite) animatedWhite else (1f - animatedWhite)
+    val evalText = formatEvalLabel(evalWhiteCp, mateWhite)
+    val whiteAdvantage = (mateWhite != null && mateWhite > 0) || (mateWhite == null && evalWhiteCp >= 0)
+    val labelOnLeft = (whiteAdvantage && leftIsWhite) || (!whiteAdvantage && !leftIsWhite)
+
+    Box(
+        modifier = modifier
+            .shadow(2.dp, RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(8.dp))
+            .border(
+                width = 1.dp,
+                brush = Brush.horizontalGradient(
+                    listOf(Color(0xFFFDE68A), Color(0xFFB45309), Color(0xFFF59E0B))
+                ),
+                shape = RoundedCornerShape(8.dp)
+            )
+            .background(if (leftIsWhite) Color(0xFF172030) else Color(0xFFFBF6EC))
+    ) {
+        Row(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(leftFraction.coerceIn(0.02f, 0.98f))
+                    .background(if (leftIsWhite) Color(0xFFFBF6EC) else Color(0xFF172030))
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .width(1.5.dp)
+                .fillMaxHeight()
+                .background(Color(0x88D97706))
+        )
+
+        Text(
+            text = evalText,
+            fontSize = 10.sp,
+            lineHeight = 11.sp,
+            fontWeight = FontWeight.ExtraBold,
+            softWrap = false,
+            maxLines = 1,
+            overflow = TextOverflow.Clip,
+            color = if (whiteAdvantage) Color(0xFF1E140A) else Color(0xFFFDE68A),
+            modifier = Modifier
+                .align(if (labelOnLeft) Alignment.CenterStart else Alignment.CenterEnd)
+                .padding(horizontal = 7.dp)
+        )
+    }
+}
+
+@Composable
 fun SinglePieceIcon(
     pieceType: PieceType,
     pieceColor: PieceColor,
@@ -307,10 +386,12 @@ fun InteractiveChessBoard(
         -1
     }
 
+    val boardCornerShape = RoundedCornerShape(12.dp)
+
     Box(
         modifier = modifier
-            .shadow(if (isDarkTheme) 12.dp else 8.dp, RoundedCornerShape(18.dp))
-            .clip(RoundedCornerShape(18.dp))
+            .shadow(if (isDarkTheme) 10.dp else 6.dp, boardCornerShape)
+            .clip(boardCornerShape)
     ) {
         Canvas(
             modifier = Modifier
@@ -319,7 +400,7 @@ fun InteractiveChessBoard(
                     detectTapGestures { offset ->
                         val total = minOf(size.width, size.height).toFloat()
                         if (total <= 0f) return@detectTapGestures
-                        val frame = total * 0.064f
+                        val frame = total * BOARD_FRAME_RATIO
                         val playArea = total - frame * 2f
                         if (playArea <= 0f) return@detectTapGestures
                         val relX = offset.x - frame
@@ -338,12 +419,12 @@ fun InteractiveChessBoard(
                 }
         ) {
             val total = size.minDimension
-            val frame = total * 0.064f
+            val frame = total * BOARD_FRAME_RATIO
             val playSize = total - frame * 2f
             val cell = playSize / 8f
             val legalMap = legalTargetsForSelected.associateBy { it.to }
 
-            // 1. Masivni kralovsky zkoseny ram sachovnice
+            // 1. Subtilni kralovsky ram sachovnice (presny ctverec 1:1)
             drawRect(
                 brush = Brush.linearGradient(
                     colors = listOf(colors.frameInner, colors.frameOuter, colors.frameInner, colors.frameOuter),
@@ -354,27 +435,29 @@ fun InteractiveChessBoard(
                 size = Size(total, total)
             )
 
-            // Vnejsi zlaty lem ramu
+            // Vnejsi zlaty lem ramu presne licujici se zaoblenim 12.dp
             val outerGoldBrush = Brush.linearGradient(
                 colors = listOf(colors.goldLight, colors.goldMid, colors.goldDeep, colors.goldLight),
                 start = Offset.Zero,
                 end = Offset(total, total)
             )
+            val cornerPx = 12.dp.toPx()
+            val outerStroke = (total * 0.0065f).coerceAtLeast(1.6f)
             drawRoundRect(
                 brush = outerGoldBrush,
-                topLeft = Offset(total * 0.006f, total * 0.006f),
-                size = Size(total * 0.988f, total * 0.988f),
-                cornerRadius = CornerRadius(total * 0.045f),
-                style = Stroke(width = (total * 0.008f).coerceAtLeast(1.8f))
+                topLeft = Offset(outerStroke / 2f, outerStroke / 2f),
+                size = Size(total - outerStroke, total - outerStroke),
+                cornerRadius = CornerRadius((cornerPx - outerStroke / 2f).coerceAtLeast(2f)),
+                style = Stroke(width = outerStroke)
             )
 
-            // Vnitrni dvojita zlata intarzie kolem hraci plochy
-            val inlayPad = frame * 0.16f
+            // Vnitrni zlata intarzie kolem hraci plochy 8x8
+            val inlayPad = frame * 0.14f
             drawRect(
                 brush = outerGoldBrush,
                 topLeft = Offset(frame - inlayPad, frame - inlayPad),
                 size = Size(playSize + inlayPad * 2f, playSize + inlayPad * 2f),
-                style = Stroke(width = (total * 0.0055f).coerceAtLeast(1.4f))
+                style = Stroke(width = (total * 0.0045f).coerceAtLeast(1.2f))
             )
 
             // 4 zlate rohove medailonky na ramu
@@ -385,21 +468,21 @@ fun InteractiveChessBoard(
                 Offset(total - frame * 0.5f, total - frame * 0.5f)
             )
             for (cc in cornerCenters) {
-                drawCircle(color = colors.goldDeep, radius = frame * 0.16f, center = cc)
+                drawCircle(color = colors.goldDeep, radius = frame * 0.15f, center = cc)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(colors.goldLight, colors.goldMid, colors.goldDeep),
                         center = Offset(cc.x - frame * 0.04f, cc.y - frame * 0.04f),
-                        radius = (frame * 0.18f).coerceAtLeast(1f)
+                        radius = (frame * 0.17f).coerceAtLeast(1f)
                     ),
-                    radius = frame * 0.13f,
+                    radius = frame * 0.12f,
                     center = cc
                 )
             }
 
             // Gravirovane zlate souradnice A-H a 1-8 primo v ramu
             val coordStyle = TextStyle(
-                fontSize = (frame * 0.44f).toSp(),
+                fontSize = (frame * 0.52f).toSp(),
                 fontWeight = FontWeight.ExtraBold,
                 color = colors.coordGold
             )
@@ -432,7 +515,7 @@ fun InteractiveChessBoard(
                 )
             }
 
-            // 2. Samotna policka 8x8 s uslechtilou kresbou dreva / mramoru
+            // 2. Samotna ctvercova policka 8x8 s uslechtilou kresbou dreva / mramoru
             for (row in 0..7) {
                 for (col in 0..7) {
                     val file = if (flipped) 7 - col else col
@@ -520,10 +603,10 @@ fun InteractiveChessBoard(
             }
 
             // Vnitrni stin zapustene desky pod ramem
-            val shadowDepth = cell * 0.14f
+            val shadowDepth = cell * 0.12f
             drawRect(
                 brush = Brush.verticalGradient(
-                    colors = listOf(Color(0x48000000), Color.Transparent),
+                    colors = listOf(Color(0x44000000), Color.Transparent),
                     startY = frame,
                     endY = frame + shadowDepth
                 ),
@@ -532,7 +615,7 @@ fun InteractiveChessBoard(
             )
             drawRect(
                 brush = Brush.horizontalGradient(
-                    colors = listOf(Color(0x38000000), Color.Transparent),
+                    colors = listOf(Color(0x34000000), Color.Transparent),
                     startX = frame,
                     endX = frame + shadowDepth
                 ),
